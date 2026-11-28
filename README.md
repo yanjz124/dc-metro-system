@@ -35,7 +35,27 @@ bookmarked directly:
 ?station=B10&group=1        Wheaton, platform 1 only, fills the screen
 ?station=C01&theme=led      Metro Center lower level, classic LED sign
 ?station=E05&rows=8         Georgia Ave-Petworth, 8 rows per board
+?station=C03&live=off       Farragut West, predictions only (no GIS door cue)
 ```
+
+## Live door cue
+
+The official predictions refresh every 20 seconds, so a train can open its doors
+well before the sign says `BRD`. WMATA's own train map runs on an undocumented
+ArcGIS layer that updates every second or two and reports, for every train standing
+at a platform, which track it is on and whether its doors are open (see
+[GIS-FEED.md](GIS-FEED.md)). The board reads that layer every 4 seconds for the
+selected station and promotes the matching row the way the real sign would:
+
+- doors open at the platform → `BRD`
+- pulling in with 1 minute or `ARR` showing → `ARR`
+- stopped at the platform with `ARR` showing → `BRD`
+
+Rows are only ever promoted, never invented or removed, and the cue can be turned
+off in the settings panel. The layer has no CORS header, so it is read with JSONP;
+if it disappears the board carries on with the predictions alone. Trains are tied
+to the station by position (within 300 m) and by track letter, which keeps
+Farragut North and Farragut West, 300 m apart on different tracks, separate.
 
 ## API key
 
@@ -60,6 +80,8 @@ with `MetroBoard.onFrame(fn)`. See [HARDWARE.md](HARDWARE.md).
 - Trains are split by the API's `Group` field, which is the platform side.
 - The API spells the same terminal several ways (`Shady Grove`, `Shady Grv`,
   `SHADY GROVE`), so destinations are normalised to the spelling the signs use.
+- `BRD` and `ARR` arrive within seconds when the live door cue is on, from WMATA's
+  GIS feed; otherwise at the next 20 s prediction poll.
 - The crowding icons on the newer LCD signs are not available from the public API,
   so they are omitted. The LED look never had them.
 - The typeface on the real screens is Helvetica Bold, WMATA's standard signage
@@ -76,7 +98,8 @@ with `MetroBoard.onFrame(fn)`. See [HARDWARE.md](HARDWARE.md).
 | `led.js`      | Dot-grid layout and canvas renderer for the LED look      |
 | `ledfont.js`  | 5x7 dot-matrix font                                       |
 | `hardware.js` | WebSocket / Web Serial / in-page frame output             |
-| `stations.js` | Station list from the Rail Station Information API, with paired platforms merged |
+| `gis.js`      | JSONP poller for WMATA's live GIS train layer (door-state cue) |
+| `stations.js` | Station list from the Rail Station Information API, with paired platforms merged, plus coordinates |
 
 To regenerate `stations.js` after WMATA adds a station, fetch
 `https://api.wmata.com/Rail.svc/json/jStations` and merge entries whose

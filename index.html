@@ -51,6 +51,16 @@
     The demo key is shared by everyone and rate limited. Yours is stored only in this browser.
   </p>
 
+  <h3>Live door cue</h3>
+  <label>WMATA GIS train feed
+    <select id="live">
+      <option value="on">On: BRD / ARR the moment it happens</option>
+      <option value="off">Off: predictions only</option>
+    </select>
+  </label>
+  <p id="liveStatus" class="status">live feed: off</p>
+  <p class="hint">Reads WMATA's own live train map (undocumented, no key) every few seconds to see when a train at this platform opens its doors. See <a href="https://github.com/yanjz124/metro-board/blob/main/GIS-FEED.md" target="_blank" rel="noopener">GIS-FEED.md</a>. If it goes away the board carries on with predictions alone.</p>
+
   <h3>Hardware LED board</h3>
   <label>Output
     <select id="hw">
@@ -81,6 +91,7 @@
 <script src="ledfont.js"></script>
 <script src="led.js"></script>
 <script src="hardware.js"></script>
+<script src="gis.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

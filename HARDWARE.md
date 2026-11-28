@@ -1,7 +1,8 @@
 # Driving a physical LED board
 
-Every data refresh (20 s) the page builds the same dot grid that the on-screen LED
-look draws, and publishes it as a **frame**. A frame is the classic sign: a red
+Every data refresh (20 s), and every time the live door cue changes a row (a train
+at the platform opens its doors, see README), the page builds the same dot grid
+that the on-screen LED look draws and publishes it as a **frame**. A frame is the classic sign: a red
 `LN CAR DEST MIN` header and three amber rows, 19 character cells wide on a 5x7 font.
 
 Grid size with the default margins: **117 x 38 dots** (w x h): 19 cells of 6 dots
@@ -78,5 +79,6 @@ Arduino sketch outline:
 - If you would rather drive the board from the text rows, each row is
   `ln` (2 chars), `car` (1), `dest` (up to 8), `min` (up to 3, right-aligned), which
   is exactly the 19-column layout in `led.js`.
-- Frame rate is one per 20 s, matching the API refresh. Nothing is sent between
-  refreshes, so the board should hold the last frame.
+- Frames arrive once per 20 s with the API refresh, plus one whenever the live door
+  cue promotes a row to `BRD` or `ARR` (checked every 4 s). Nothing is sent otherwise,
+  so the board should hold the last frame.

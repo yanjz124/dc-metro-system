@@ -1,0 +1,167 @@
+/* Live train positions from WMATA's own GIS server (the layer behind their train map).
+   Undocumented, no key, no CORS; it does answer JSONP (callback=), so a static page
+   can read it with a <script> tag. It updates every second or two and, unlike the
+   developer API, says when a train is standing at a platform and whether its doors
+   are open. See GIS-FEED.md. Everything here degrades to nothing if the server goes
+   away: the board keeps running on the official predictions alone. */
+
+const Gis = (() => {
+  "use strict";
+
+  const URL = "https://gisservices.wmata.com/gisservices/rest/services/Public/TRAIN_LOC_WMS_PUB/MapServer/0/query";
+  const FIELDS = "ITT,CARNO,TRACKLINE,TRACKNAME,DEST_STATION,DESTSTATIONCODE,DESCRIPTION,DATE_TIME";
+  const RADIUS_M = 300;        // nearest two stations sharing a track letter are ~490 m apart
+  const POLL_MS = 4000;        // the server updates every 1-2 s; be polite to it
+  const TIMEOUT_MS = 8000;
+  const LINE = { Red: "RD", Orange: "OR", Yellow: "YL", Green: "GR", Blue: "BL", Silver: "SV" };
+
+  let seq = 0;
+  let timer = null;
+  let current = null;           // { station, letters, onUpdate }
+  let failures = 0;
+  let statusCb = () => {};
+  let last = [];
+
+  // JSONP: one global callback per request, torn down afterwards.
+  function jsonp(url) {
+    return new Promise((resolve, reject) => {
+      const name = "__gis" + (++seq);
+      const s = document.createElement("script");
+      let done = false;
+      const finish = (fn, v) => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        delete window[name];
+        s.remove();
+        fn(v);
+      };
+      const t = setTimeout(() => finish(reject, new Error("timed out")), TIMEOUT_MS);
+      window[name] = (data) => finish(resolve, data);
+      s.onerror = () => finish(reject, new Error("script failed to load"));
+      s.src = url + "&callback=" + name;
+      document.head.appendChild(s);
+    });
+  }
+
+  // "Farragut West- Track 1;  Doors open right" -> { track: "1", doors: "right", motion: false }
+  // Null between stations. "motion;" while pulling in or out. No state = stopped, doors closed.
+  function parseDesc(d) {
+    if (!d) return null;
+    const m = /Track\s*(\d)/i.exec(d);
+    const lower = d.toLowerCase();
+    let doors = null;
+    if (/doors open both/.test(lower)) doors = "both";
+    else if (/doors open left/.test(lower)) doors = "left";
+    else if (/doors open right/.test(lower)) doors = "right";
+    return {
+      track: m ? m[1] : null,
+      doors,
+      manual: /manually/.test(lower),
+      motion: /motion/.test(lower),
+      station: d.split("-")[0].trim(),
+    };
+  }
+
+  function queryUrl(station) {
+    const p = new URLSearchParams({
+      where: "1=1",
+      geometry: station.x + "," + station.y,
+      geometryType: "esriGeometryPoint",
+      inSR: "4326",
+      distance: String(RADIUS_M),
+      units: "esriSRUnit_Meter",
+      outFields: FIELDS,
+      returnGeometry: "true",
+      outSR: "4326",
+      f: "json",
+    });
+    return URL + "?" + p.toString();
+  }
+
+  async function tick() {
+    if (!current) return;
+    const { station, letters, onUpdate } = current;
+    if (document.hidden) { schedule(); return; }
+    try {
+      const data = await jsonp(queryUrl(station));
+      if (!current || current.station !== station) return;
+      if (data.error) throw new Error(data.error.message || "server error");
+      const trains = [];
+      for (const f of data.features || []) {
+        const a = f.attributes;
+        const at = parseDesc(a.DESCRIPTION);
+        // A train is "at this platform" when the feed names a track and the track's
+        // line letter matches one of the station's codes (Farragut North is on A
+        // tracks, Farragut West 300 m away on C tracks).
+        if (!at || !a.TRACKNAME || !letters.has(a.TRACKNAME[0])) continue;
+        trains.push({
+          id: a.ITT,
+          cars: a.CARNO,
+          line: LINE[a.TRACKLINE] || null,
+          track: a.TRACKNAME,
+          dest: a.DESTSTATIONCODE,
+          destName: a.DEST_STATION,
+          doors: at.doors,
+          manual: at.manual,
+          motion: at.motion,
+          time: a.DATE_TIME,
+          lon: f.geometry && f.geometry.x,
+          lat: f.geometry && f.geometry.y,
+        });
+      }
+      failures = 0;
+      const changed = JSON.stringify(trains) !== JSON.stringify(last);
+      last = trains;
+      statusCb(describe(trains), false);
+      if (changed) onUpdate(trains);
+    } catch (e) {
+      failures++;
+      if (last.length) { last = []; onUpdate([]); }
+      statusCb("live feed: " + e.message + (failures >= 3 ? "  ·  retrying every minute" : ""), true);
+    }
+    schedule();
+  }
+
+  function describe(trains) {
+    if (!trains.length) return "live feed: no train at platform";
+    return "live feed: " + trains.map((t) =>
+      (t.line || "--") + " " + t.cars + " " + (t.destName || "?") + " on track " + t.track[1] +
+      (t.doors ? ", doors open " + t.doors : t.motion ? ", moving" : ", stopped")
+    ).join("; ");
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (!current) return;
+    // Back off hard after repeated failures so a dead server costs nothing.
+    timer = setTimeout(tick, failures >= 3 ? 60000 : POLL_MS);
+  }
+
+  // Returns true when polling (re)started for a different station.
+  function start(station, onUpdate) {
+    if (current && current.station === station) { current.onUpdate = onUpdate; return false; }
+    stop();
+    current = { station, letters: new Set(station.c.map((c) => c[0])), onUpdate };
+    failures = 0;
+    statusCb("live feed: connecting…", false);
+    tick();
+    return true;
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    timer = null;
+    current = null;
+    last = [];
+    statusCb("live feed: off", false);
+  }
+
+  function onStatus(fn) { statusCb = fn; }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && current) { clearTimeout(timer); tick(); }
+  });
+
+  return { start, stop, onStatus, parseDesc, get trains() { return last; }, get active() { return !!current; } };
+})();

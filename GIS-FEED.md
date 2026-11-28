@@ -82,9 +82,15 @@ it honours `callback=`, so JSONP works:
 <script src="https://gisservices.wmata.com/.../0/query?where=1%3D1&outFields=*&outSR=4326&f=json&callback=onTrains"></script>
 ```
 
-That is enough to drive a "train approaching" or "doors open" cue on the board
-without any proxy. A Cloudflare Worker would still be the cleaner option if you
-want caching or to hide the dependency.
+The board does exactly this (`gis.js`): every 4 s it asks for trains within 300 m
+of the selected station, keeps those whose `TRACKNAME` letter matches one of the
+station's codes, and promotes the matching prediction row to `BRD` when the doors
+are open or `ARR` when the train is in motion and due. Matching is by destination
+name (`DEST_STATION` against the prediction's `Destination`, both normalised),
+because the prediction API's `DestinationCode` is null about half the time. After
+three failures it backs off to one try a minute, so a dead server costs nothing.
+A Cloudflare Worker would still be the cleaner option for caching or to hide the
+dependency.
 
 ## Bus locations
 

@@ -34,6 +34,7 @@
     key: localStorage.getItem("wmataKey") || "",
     hw: pick("hw", /^(none|ws|serial)$/, "none"),
     hwUrl: params.get("hwUrl") || stored.hwUrl || "",
+    live: pick("live", /^(on|off)$/, "on"),   // door-state cue from WMATA's GIS feed
   };
 
   function rows() { return settings.rows || DEFAULT_ROWS[settings.theme]; }
@@ -46,7 +47,7 @@
   function persist() {
     localStorage.setItem("metroBoard", JSON.stringify({
       station: settings.station, group: settings.group, theme: settings.theme, rows: settings.rows,
-      hw: settings.hw, hwUrl: settings.hwUrl,
+      hw: settings.hw, hwUrl: settings.hwUrl, live: settings.live,
     }));
     if (settings.key) localStorage.setItem("wmataKey", settings.key);
     else localStorage.removeItem("wmataKey");
@@ -55,6 +56,7 @@
     if (settings.group !== "all") q.set("group", settings.group);
     if (settings.theme !== "lcd") q.set("theme", settings.theme);
     if (settings.rows) q.set("rows", String(settings.rows));
+    if (settings.live !== "on") q.set("live", settings.live);
     history.replaceState(null, "", "?" + q.toString());
   }
 
@@ -79,6 +81,7 @@
     $("key").value = settings.key;
     $("hw").value = settings.hw;
     $("hwUrl").value = settings.hwUrl;
+    $("live").value = settings.live;
     syncHwUrl();
     panel.hidden = false;
     stationSel.focus();
@@ -100,6 +103,7 @@
     const hwChanged = settings.hw !== $("hw").value || settings.hwUrl !== $("hwUrl").value.trim();
     settings.hw = $("hw").value;
     settings.hwUrl = $("hwUrl").value.trim();
+    settings.live = $("live").value;
     persist();
     if (hwChanged || (settings.hw === "serial" && Hardware.mode !== "serial")) applyHardware(true);
     closePanel();
@@ -292,12 +296,74 @@
     }
   }
 
+  // ---------- live door-state cue ----------
+  // WMATA's GIS feed (gis.js) says which trains are standing at this station and
+  // whether their doors are open, a second or two after it happens. The official
+  // predictions only catch up at the next 20 s poll. Where a train at the platform
+  // matches a prediction row (same destination code, same line) the row is promoted
+  // the way the real sign would show it: doors open -> BRD, pulling in -> ARR.
+  // Nothing is invented: rows are only ever promoted, never added or removed, and
+  // a train that reached BRD keeps it until it leaves the platform (an 8-car train
+  // berthing often reports "motion" again as it creeps forward; the real sign does
+  // not flip back to ARR for that). Predictions carry DestinationCode only about
+  // half the time, so trains are matched by destination name, normalised the same
+  // way the board displays it.
+  let gisTrains = [];
+  const berthed = new Set();   // feed ids of trains shown as BRD, until they leave
+  const isNum = (m) => /^\d+$/.test(m);
+  function applyLive(trains) {
+    const here = new Set(gisTrains.map((g) => g.id));
+    for (const id of berthed) if (!here.has(id)) berthed.delete(id);
+    if (!gisTrains.length) return trains;
+    const out = trains.slice();
+    const used = new Set();
+    for (const g of gisTrains) {
+      if (!g.destName) continue;
+      const gDest = destText({ Destination: g.destName });
+      let best = -1;
+      for (let i = 0; i < out.length; i++) {
+        const t = out[i];
+        if (used.has(i)) continue;
+        const sameCode = t.DestinationCode && g.dest && t.DestinationCode === g.dest;
+        if (!sameCode && destText(t) !== gDest) continue;
+        if (g.line && LINE_RE.test(t.Line) && t.Line !== g.line) continue;
+        if (best < 0 || minVal(t.Min) < minVal(out[best].Min)) best = i;
+      }
+      if (best < 0) continue;
+      used.add(best);
+      const t = out[best];
+      const due = t.Min === "ARR" || t.Min === "BRD" || (isNum(t.Min) && +t.Min <= 1);
+      if (g.doors || (!g.motion && due)) berthed.add(g.id);
+      let min = t.Min;
+      if (berthed.has(g.id)) min = "BRD";
+      else if (g.motion && isNum(t.Min) && +t.Min <= 1) min = "ARR";
+      if (min !== t.Min) out[best] = Object.assign({}, t, { Min: min, live: true });
+    }
+    return out;
+  }
+
+  function syncLive(station) {
+    if (settings.live === "on") {
+      const restarted = Gis.start(station, (list) => { gisTrains = list; render(lastTrains); });
+      if (restarted) { gisTrains = []; berthed.clear(); }
+    } else {
+      Gis.stop();
+      berthed.clear();
+      if (gisTrains.length) { gisTrains = []; render(lastTrains); }
+    }
+  }
+  Gis.onStatus((s, isErr) => {
+    const el = $("liveStatus");
+    el.textContent = s;
+    el.className = "status" + (isErr ? " err" : "");
+  });
+
   // ---------- render dispatch ----------
   let lastTrains = [];
   function render(trains) {
     lastTrains = trains;
     const station = findStation(settings.station);
-    const groups = splitGroups(trains);
+    const groups = splitGroups(applyLive(trains));
     document.body.dataset.theme = settings.theme;
     if (settings.theme === "led") renderLed(groups);
     else renderLcd(groups);
@@ -335,6 +401,7 @@
     if (inflight && !force) return;
     clearTimeout(timer);
     const station = findStation(settings.station);
+    syncLive(station);
     const key = settings.key || DEMO_KEY;
     const url = API + station.c.join(",");
     const ctrl = new AbortController();
@@ -374,7 +441,12 @@
   // Debugging and integration hook:
   //   MetroBoard.settings.station = "B10"; MetroBoard.refresh(true)
   //   MetroBoard.onFrame(frame => ...)   // every refresh, the LED dot grid + text rows
-  window.MetroBoard = { settings, refresh, render, ledDest, destText, onFrame: Hardware.onFrame, hardware: Hardware };
+  //   MetroBoard.gis.trains                 // trains the GIS feed shows at this station
+  window.MetroBoard = {
+    settings, refresh, render, ledDest, destText, applyLive,
+    onFrame: Hardware.onFrame, hardware: Hardware, gis: Gis,
+    setLive(list) { gisTrains = list; render(lastTrains); },
+  };
 
   render([]);
   applyHardware(false);
