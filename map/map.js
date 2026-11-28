@@ -169,6 +169,9 @@
     c.strokeStyle = "#6c7aa3"; c.lineWidth = wX;
     for (const s of segs) if (s.kind === "xover" && visible(s.bbox, 20)) strokePts(c, s.pts.map(([x, y]) => toScreen(x, y)));
 
+    // Main tracks are drawn a little subdued so the trains (full colour, white outline) read on top.
+    c.globalAlpha = 0.62;
+
     for (const s of segs) {
       if (s.kind !== "main" || !visible(s.bbox, 40)) continue;
       const pts = s.pts.map(([x, y]) => toScreen(x, y));
@@ -186,6 +189,7 @@
         });
       }
     }
+    c.globalAlpha = 1;
 
     if (z > 0.08) {
       c.fillStyle = "rgba(255,255,255,0.22)";
@@ -445,8 +449,8 @@
       const [x, y] = pos(tr, now);
       const [sx, sy] = toScreen(x, y);
       if (sx < -50 || sx > W + 50 || sy < -50 || sy > H + 50) continue;
-      const len = Math.max(12, (d.cars || 6) * 23 * MERC_K * z);
-      const wid = Math.max(6, Math.min(16, len * 0.3));
+      const len = Math.max(18, (d.cars || 6) * 23 * MERC_K * z);
+      const wid = Math.max(9, Math.min(18, len * 0.3));
       const h = ((d.heading || 0) * Math.PI) / 180;
       ctx.save();
       ctx.translate(sx, sy);
@@ -454,15 +458,24 @@
       ctx.globalAlpha = tr.alpha;
       const color = d.revenue && d.line ? Metro.LINES[d.line].color : "#8a8f9c";
       // body: long axis vertical (pointing up = heading)
+      // One outline path: rounded body plus a nose. Stroked dark then white so the
+      // train separates from a track of the same colour and from any base map.
+      const nose = Math.max(5, wid * 0.55), r = Math.min(wid / 2, 5);
       ctx.beginPath();
-      roundRect(ctx, -wid / 2, -len / 2, wid, len, Math.min(wid / 2, 5));
+      ctx.moveTo(-wid / 2, -len / 2 + r);
+      ctx.lineTo(-wid / 2, len / 2 - r); ctx.quadraticCurveTo(-wid / 2, len / 2, -wid / 2 + r, len / 2);
+      ctx.lineTo(wid / 2 - r, len / 2); ctx.quadraticCurveTo(wid / 2, len / 2, wid / 2, len / 2 - r);
+      ctx.lineTo(wid / 2, -len / 2 + r);
+      ctx.lineTo(0, -len / 2 - nose);
+      ctx.closePath();
+      const hi = id === selectedId || id === hoverId;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = hi ? 6 : 4.5; ctx.strokeStyle = "rgba(0,0,0,0.75)"; ctx.stroke();
+      ctx.lineWidth = hi ? 3 : 2; ctx.strokeStyle = hi ? "#ffd100" : "#fff"; ctx.stroke();
       ctx.fillStyle = color; ctx.fill();
-      ctx.lineWidth = id === selectedId ? 3 : 1.5;
-      ctx.strokeStyle = id === selectedId ? "#fff" : (id === hoverId ? "#fff" : "rgba(0,0,0,0.6)");
-      ctx.stroke();
-      // nose
-      ctx.beginPath(); ctx.moveTo(-wid / 2, -len / 2 + 3); ctx.lineTo(0, -len / 2 - Math.max(4, wid * 0.5)); ctx.lineTo(wid / 2, -len / 2 + 3); ctx.closePath();
-      ctx.fillStyle = color; ctx.fill();
+      // bright nose tip marks the direction of travel
+      ctx.beginPath(); ctx.moveTo(-wid / 2 + 1, -len / 2 + 1); ctx.lineTo(0, -len / 2 - nose + 1.5); ctx.lineTo(wid / 2 - 1, -len / 2 + 1); ctx.closePath();
+      ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fill();
       // door edges when at a platform
       if (d.at && d.at.doors) {
         ctx.strokeStyle = "#2ee57a"; ctx.lineWidth = 3;
