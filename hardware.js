@@ -54,7 +54,7 @@ const Hardware = (function () {
     const frame = {
       v: 1, w, h, palette: PALETTE,
       pixels: toBase64(bytes),
-      lines, station: meta.station, platform: meta.platform, ts: Date.now(),
+      lines, station: meta.station, platform: meta.platform, code: meta.code, ts: Date.now(),
     };
     lastFrame = frame;
     for (const fn of subscribers) { try { fn(frame); } catch (e) { console.error(e); } }

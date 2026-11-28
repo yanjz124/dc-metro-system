@@ -24,14 +24,18 @@ Two looks are included:
 ## Use it
 
 Press **S** (or move the mouse and click the gear) to open settings: station,
-one platform or both, look, rows and your API key. **F** toggles fullscreen. The
+level (at the four two-level transfer stations: Metro Center, Gallery Place,
+L'Enfant Plaza and Fort Totten), one platform or both, look, rows and your API
+key. A two-level station with both levels and both platforms selected shows four
+boards, one per platform track, exactly as the station has four signs. **F** toggles fullscreen. The
 cursor and gear hide after three seconds of no mouse movement.
 
 Settings are saved in the browser and mirrored in the URL, so a station can be
 bookmarked directly:
 
 ```
-?station=A01                Metro Center, both platforms stacked
+?station=A01                Metro Center, all four platforms stacked (two levels)
+?station=A01&level=C01      Metro Center, lower level (Blue/Orange/Silver) only
 ?station=B10&group=1        Wheaton, platform 1 only, fills the screen
 ?station=C01&theme=led      Metro Center lower level, classic LED sign
 ?station=E05&rows=8         Georgia Ave-Petworth, 8 rows per board

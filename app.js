@@ -28,6 +28,9 @@
 
   const settings = {
     station: params.get("station") || stored.station || "A01",
+    // Level: at the four two-level transfer stations, which level's boards to show
+    // ("all" = both, stacked). A station code naming the second level implies it.
+    level: params.get("level") || stored.level || "all",
     group: pick("group", /^(all|1|2)$/, "all"),
     theme: pick("theme", /^(lcd|led)$/, "lcd"),
     rows: params.has("rows") ? clampInt(params.get("rows"), 1, 12) : (stored.rows || null),
@@ -39,6 +42,16 @@
 
   function rows() { return settings.rows || DEFAULT_ROWS[settings.theme]; }
 
+  // ?station=C01 (Metro Center's lower level code) means that level only.
+  if (!params.has("level")) {
+    const st = findStation(settings.station);
+    if (st.c.length > 1 && st.c.indexOf(settings.station) > 0) settings.level = settings.station;
+  }
+  // Codes of the levels to show for the current station.
+  function levelCodes(station) {
+    return station.c.includes(settings.level) ? [settings.level] : station.c;
+  }
+
   function clampInt(v, lo, hi) {
     const n = parseInt(v, 10);
     return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
@@ -46,13 +59,14 @@
 
   function persist() {
     localStorage.setItem("metroBoard", JSON.stringify({
-      station: settings.station, group: settings.group, theme: settings.theme, rows: settings.rows,
-      hw: settings.hw, hwUrl: settings.hwUrl, live: settings.live,
+      station: settings.station, level: settings.level, group: settings.group, theme: settings.theme,
+      rows: settings.rows, hw: settings.hw, hwUrl: settings.hwUrl, live: settings.live,
     }));
     if (settings.key) localStorage.setItem("wmataKey", settings.key);
     else localStorage.removeItem("wmataKey");
     const q = new URLSearchParams();
     q.set("station", settings.station);
+    if (findStation(settings.station).c.includes(settings.level)) q.set("level", settings.level);
     if (settings.group !== "all") q.set("group", settings.group);
     if (settings.theme !== "lcd") q.set("theme", settings.theme);
     if (settings.rows) q.set("rows", String(settings.rows));
@@ -73,8 +87,23 @@
     stationSel.appendChild(o);
   }
 
+  // The level selector only appears for stations with two levels.
+  const levelSel = $("level");
+  function syncLevel() {
+    const st = findStation(stationSel.value);
+    levelSel.innerHTML = "";
+    $("levelLabel").style.display = st.c.length > 1 ? "" : "none";
+    if (st.c.length < 2) return;
+    const add = (v, text) => { const o = document.createElement("option"); o.value = v; o.textContent = text; levelSel.appendChild(o); };
+    add("all", "Both levels (stacked)");
+    st.c.forEach((code, i) => add(code, st.cl[i].join("/") + " level  (" + code + ")"));
+    levelSel.value = st.c.includes(settings.level) ? settings.level : "all";
+  }
+  stationSel.addEventListener("change", syncLevel);
+
   function openPanel() {
     stationSel.value = findStation(settings.station).c[0];
+    syncLevel();
     $("group").value = settings.group;
     $("theme").value = settings.theme;
     $("rows").value = rows();
@@ -95,6 +124,7 @@
   $("hw").addEventListener("change", syncHwUrl);
   $("save").addEventListener("click", () => {
     settings.station = stationSel.value;
+    settings.level = $("levelLabel").style.display === "none" ? "all" : levelSel.value;
     settings.group = $("group").value;
     settings.theme = $("theme").value;
     const r = clampInt($("rows").value, 1, 12);
@@ -148,18 +178,22 @@
     return Number.isFinite(n) ? n : 9999;
   }
 
+  // One board per platform. At a two-level station each level (LocationCode) has
+  // its own platforms 1 and 2, so the real signs there are four separate screens.
   function splitGroups(trains) {
-    const groups = { 1: [], 2: [] };
-    for (const t of trains) (groups[t.Group] || groups[1]).push(t);
-    for (const g of Object.values(groups)) g.sort((a, b) => minVal(a.Min) - minVal(b.Min));
+    const station = findStation(settings.station);
+    const codes = levelCodes(station);
     const want = settings.group === "all" ? ["1", "2"] : [settings.group];
     const out = [];
-    for (const g of want) {
-      const list = groups[g];
-      if (settings.group === "all" && list.length === 0 && trains.length) continue;
-      out.push({ g, list });
+    for (const code of codes) {
+      for (const g of want) {
+        const list = trains.filter((t) => t.Group === g && (station.c.length < 2 || t.LocationCode === code));
+        list.sort((a, b) => minVal(a.Min) - minVal(b.Min));
+        if (settings.group === "all" && list.length === 0 && trains.length) continue;
+        out.push({ g, code, list });
+      }
     }
-    if (!out.length) out.push({ g: want[0], list: [] });
+    if (!out.length) out.push({ g: want[0], code: codes[0], list: [] });
     return out;
   }
 
@@ -373,11 +407,11 @@
 
   // A physical board is one sign for one platform: the first one displayed.
   function publishFrame(station, groups) {
-    const { g, list } = groups[0];
+    const { g, code, list } = groups[0];
     const lines = ledLines(list, HW_ROWS);
     const { grid } = LED.layout(lines, HW_ROWS);
     Hardware.remember(grid);
-    Hardware.publish(grid, lines, { station: station.n, platform: g });
+    Hardware.publish(grid, lines, { station: station.n, platform: g, code });
   }
 
   function applyHardware(userGesture) {
