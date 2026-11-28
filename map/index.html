@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live map · Metro System</title>
+<meta name="description" content="Live map of every Metrorail train on WMATA's own track model, updated every few seconds.">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="map.css">
+</head>
+<body>
+
+<main class="content" id="mapMain">
+  <canvas id="map"></canvas>
+
+  <div id="zoomCtl">
+    <button id="zin" title="Zoom in (+)">+</button>
+    <button id="zout" title="Zoom out (−)">&minus;</button>
+    <button id="zfit" title="Fit whole system (0)">&#8982;</button>
+    <button id="zfull" title="Fullscreen (F)">&#x26F6;</button>
+  </div>
+
+  <div id="tip" hidden></div>
+
+  <button id="sideToggle" title="Show / hide panel">&#9776;</button>
+
+  <aside id="side">
+    <section id="selected" hidden>
+      <h3>Train <span id="selId"></span> <button class="ctl small" id="selClose" title="Deselect (Esc)">&times;</button></h3>
+      <div id="selBody"></div>
+      <label class="chk"><input type="checkbox" id="follow"> Follow this train</label>
+    </section>
+
+    <section>
+      <h3>Show</h3>
+      <div id="lineFilters" class="chips"></div>
+      <label class="chk"><input type="checkbox" id="nonrev" checked> Non-revenue trains</label>
+      <label class="chk"><input type="checkbox" id="yards" checked> Yards and shops</label>
+      <label class="chk"><input type="checkbox" id="labels" checked> Station labels</label>
+    </section>
+
+    <section>
+      <h3>Right now</h3>
+      <div id="counts" class="muted small"></div>
+      <h4>Off the main line</h4>
+      <p class="muted small">Trains on crossovers, pocket tracks or yard leads: single-tracking and yard moves show up here.</p>
+      <ul id="offMain" class="list"></ul>
+      <h4>Doors open</h4>
+      <ul id="doorsOpen" class="list"></ul>
+    </section>
+
+    <p class="muted small">Positions from WMATA's GIS train layer (undocumented, 1–2 s updates, read every 3 s). Track model from the same server. No basemap by design.
+      Keys: <kbd>F</kbd> fullscreen, <kbd>+</kbd>/<kbd>−</kbd> zoom, <kbd>0</kbd> fit, <kbd>Esc</kbd> deselect.</p>
+  </aside>
+</main>
+
+<script src="../stations.js"></script>
+<script src="../common.js"></script>
+<script src="map.js"></script>
+</body>
+</html>

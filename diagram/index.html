@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Track diagram · Metro System</title>
+<meta name="description" content="Control-room style track diagram of Metrorail: every track circuit, switch and station, with live train occupancy from the WMATA API.">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="diagram.css">
+</head>
+<body>
+<div id="incidents" hidden></div>
+<main class="content">
+  <div id="scroller">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+  <aside id="side">
+    <div id="offline">
+      <h3>Off the mainline</h3>
+      <div id="offlist" class="muted">none</div>
+    </div>
+    <div id="detail">
+      <h3>Details</h3>
+      <div id="detailBody" class="muted">Click a circuit or a train.</div>
+    </div>
+    <div id="legend">
+      <h3>Legend</h3>
+      <div><span class="sw-ico"></span> switch / crossover stub</div>
+      <div><span class="sw-ico yard"></span> yard or pocket track</div>
+      <div><span class="sw-ico junc"></span> junction with another line</div>
+      <div><span class="occ-ico"></span> occupied circuit, train marker shows cars, destination, direction</div>
+      <div class="muted">Circuits are the official track-circuit list; switch circuits themselves are not published, so stubs mark where the graph branches. Positions refresh every 10 s, door state every 4 s from the GIS feed.</div>
+    </div>
+  </aside>
+  <div id="tip" hidden></div>
+</main>
+<script src="../stations.js"></script>
+<script src="../common.js"></script>
+<script src="diagram.js"></script>
+</body>
+</html>

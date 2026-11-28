@@ -78,7 +78,7 @@ Arduino sketch outline:
   palette maps directly: red = R, green = G, amber = R+G.
 - If you would rather drive the board from the text rows, each row is
   `ln` (2 chars), `car` (1), `dest` (up to 8), `min` (up to 3, right-aligned), which
-  is exactly the 19-column layout in `led.js`.
+  is exactly the 19-column layout in `board/led.js`.
 - Frames arrive once per 20 s with the API refresh, plus one whenever the live door
   cue promotes a row to `BRD` or `ARR` (checked every 4 s). Nothing is sent otherwise,
   so the board should hold the last frame.

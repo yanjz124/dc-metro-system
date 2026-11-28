@@ -1,10 +1,39 @@
-# Metro Board
+# Metro System
 
-A replica of the WMATA Metrorail platform arrival sign, driven by the live
-[WMATA API](https://developer.wmata.com/). Pure static HTML, CSS and JavaScript,
-so it runs straight from GitHub Pages with no backend.
+Live views of Washington's Metrorail built only on what WMATA publishes: the
+[developer API](https://developer.wmata.com/) and the GIS server behind WMATA's
+own train map. Pure static HTML, CSS and JavaScript on GitHub Pages: no backend,
+no account, nothing to deploy.
 
 Live: https://yanjz124.github.io/metro-board/
+
+| Page | What it is |
+| --- | --- |
+| [`/`](https://yanjz124.github.io/metro-board/) | Hub: feed status, current rail incidents, entrances to everything below |
+| [`/board/`](https://yanjz124.github.io/metro-board/board/) | The platform arrival sign, full screen (details below) |
+| [`/map/`](https://yanjz124.github.io/metro-board/map/) | Every train on the real track geometry, moving every few seconds, with door state; crossovers, pockets and yards |
+| [`/diagram/`](https://yanjz124.github.io/metro-board/diagram/) | Control-room track diagram: lines as two tracks of circuits, stations, interlockings, occupied circuits lit |
+| [`/bus/`](https://yanjz124.github.io/metro-board/bus/) | Bus bays at a rail station with next departures and the buses approaching |
+| [`/stats/`](https://yanjz124.github.io/metro-board/stats/) | Records door open/close times while open; dwell times, headways and terminal layovers |
+| [`/stations/`](https://yanjz124.github.io/metro-board/stations/) | Station reference: platform plan, entrances with elevator/escalator access, address, bus bays |
+
+How it stays front-end only: the official API sends CORS headers, and the GIS
+server, which does not, answers JSONP (`callback=`), so a `<script>` tag reads it
+with no proxy. Static reference data (track model, circuits, routes, entrances,
+platforms, bus stops) lives in `data/` and is regenerated from the same sources.
+Every page shares `common.js` (API key, JSONP, data loading, station list, top
+bar) and `common.css`.
+
+## API key and rate limits
+
+Pages use WMATA's shared public demo key unless you add your own on any page
+(the key button in the top bar, or the board's settings). A free key on the
+default tier allows 10 calls/s and 50,000 calls/day; the whole site open all day
+uses well under 20,000, so Tier 4 is never needed. The demo key is shared by
+everyone and returns 429 under load, which the pages ride out by keeping their
+last data. The bus page benefits most from a personal key (one call per bay).
+
+## The platform sign (`/board/`)
 
 The window is the sign. There is no bezel, no caption and no status text on the
 board; everything else lives in the settings panel. Put it full screen on a 16:9
@@ -31,10 +60,11 @@ boards, one per platform track, exactly as the station has four signs. **F** tog
 cursor and gear hide after three seconds of no mouse movement.
 
 Settings are saved in the browser and mirrored in the URL, so a station can be
-bookmarked directly:
+bookmarked directly (old links to the site root with `?station=` redirect here):
 
 ```
 ?station=A01                Metro Center, all four platforms stacked (two levels)
+?station=B10&group=mix      Wheaton, both tracks in one list, like an island-platform sign
 ?station=A01&level=C01      Metro Center, lower level (Blue/Orange/Silver) only
 ?station=B10&group=1        Wheaton, platform 1 only, fills the screen
 ?station=C01&theme=led      Metro Center lower level, classic LED sign
@@ -81,7 +111,9 @@ with `MetroBoard.onFrame(fn)`. See [HARDWARE.md](HARDWARE.md).
 
 - Line bullet, car count (green for 8-car trains), destination and minutes come
   straight from the `GetPrediction` endpoint, including the `ARR` and `BRD` states.
-- Trains are split by the API's `Group` field, which is the platform side.
+- Trains are split by the API's `Group` field, which is the platform side. A real
+  sign over an island platform lists both tracks in one list sorted by time, which
+  is the `mix` mode; the stacked two-sign layout is a convenience for a monitor.
 - The API spells the same terminal several ways (`Shady Grove`, `Shady Grv`,
   `SHADY GROVE`), so destinations are normalised to the spelling the signs use.
 - `BRD` and `ARR` arrive within seconds when the live door cue is on, from WMATA's
@@ -94,16 +126,16 @@ with `MetroBoard.onFrame(fn)`. See [HARDWARE.md](HARDWARE.md).
 
 ## Files
 
-| File          | Purpose                                                   |
-| ------------- | --------------------------------------------------------- |
-| `index.html`  | Page shell and settings panel                             |
-| `style.css`   | Sign geometry and colours                                 |
-| `app.js`      | Fetch, render, settings, keyboard, frame publishing       |
-| `led.js`      | Dot-grid layout and canvas renderer for the LED look      |
-| `ledfont.js`  | 5x7 dot-matrix font                                       |
-| `hardware.js` | WebSocket / Web Serial / in-page frame output             |
-| `gis.js`      | JSONP poller for WMATA's live GIS train layer (door-state cue) |
-| `stations.js` | Station list from the Rail Station Information API, with paired platforms merged, plus coordinates |
+| File | Purpose |
+| --- | --- |
+| `index.html` | Hub page |
+| `common.js`, `common.css` | Shared helpers and look for every page except the board |
+| `stations.js` | Station list from the Rail Station Information API, paired platforms merged, with coordinates and lines per level |
+| `data/tracks.json` | 1,299 track segments from the GIS track model (type, nodes, chain markers, simplified geometry) |
+| `data/circuits.json`, `data/routes.json` | Official TrackCircuits graph and StandardRoutes, compacted |
+| `data/platforms.json`, `data/entrances.json`, `data/busstops.json`, `data/stations-gis.json` | GIS reference layers |
+| `board/` | The sign: `index.html`, `style.css`, `app.js`, `led.js`, `ledfont.js`, `hardware.js`, `gis.js` |
+| `map/`, `diagram/`, `bus/`, `stats/`, `stations/` | One page each, self-contained apart from the shared files |
 
 To regenerate `stations.js` after WMATA adds a station, fetch
 `https://api.wmata.com/Rail.svc/json/jStations` and merge entries whose

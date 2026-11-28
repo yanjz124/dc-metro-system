@@ -1,0 +1,43 @@
+main.content { display: flex; overflow: hidden; }
+#scroller { flex: 1 1 auto; overflow: auto; background: #04122f; position: relative; }
+#svg { display: block; }
+#side { flex: 0 0 300px; overflow-y: auto; background: var(--panel); border-left: 1px solid #1c2c5a; padding: 10px 12px; font-size: 13px; }
+#side h3 { margin: 10px 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+#side .train { padding: 4px 0; border-bottom: 1px solid #1c2c5a; cursor: pointer; }
+#side .train:hover { background: #142a66; }
+#detailBody table { width: 100%; border-collapse: collapse; }
+#detailBody td { padding: 2px 4px; vertical-align: top; }
+#detailBody td:first-child { color: var(--muted); white-space: nowrap; }
+#legend div { margin: 4px 0; }
+.sw-ico { display: inline-block; width: 14px; height: 2px; background: #cfd6e6; transform: rotate(-35deg); margin: 0 6px 3px 0; }
+.sw-ico.yard { background: #ffd100; }
+.sw-ico.junc { background: #ff7ab8; }
+.occ-ico { display: inline-block; width: 14px; height: 8px; background: #2ee57a; margin: 0 6px -1px 0; }
+#incidents { background: #ffd100; color: #000; padding: 6px 14px; font-size: 13px; font-weight: 700; }
+#incidents[hidden] { display: none; }
+#incidents .inc { margin: 2px 0; font-weight: 400; }
+#incidents .inc b { margin-right: 6px; }
+#tip { position: fixed; pointer-events: none; background: #111318; color: #eee; padding: 6px 8px; border-radius: 4px; font-size: 12px; z-index: 40; max-width: 320px; box-shadow: 0 2px 10px rgba(0,0,0,.6); }
+#tip[hidden] { display: none; }
+
+/* svg */
+.trk { fill: #22345e; stroke: #04122f; stroke-width: 0.5; cursor: pointer; }
+.trk:hover { fill: #3b5190; }
+.trk.occ { stroke: none; }
+.trk.sel { stroke: #fff; stroke-width: 1.5; }
+.rail { stroke: #3a4f85; stroke-width: 1; }
+.stn { stroke: #cfd6e6; stroke-width: 1.5; }
+.stn-lbl { fill: #cfd6e6; font-size: 10px; font-family: inherit; }
+.stn-lbl.major { fill: #fff; font-weight: 700; }
+.sw { stroke: #cfd6e6; stroke-width: 1.5; fill: none; }
+.sw.yard { stroke: #ffd100; }
+.sw.junc { stroke: #ff7ab8; }
+.sw-lbl { fill: #ffd100; font-size: 9px; }
+.line-lbl { font-size: 14px; font-weight: 700; fill: #fff; }
+.line-sub { font-size: 10px; fill: #9fb0d8; }
+.train { cursor: pointer; }
+.train rect { rx: 3; stroke: #000; stroke-width: 0.5; }
+.train text { font-size: 10px; font-weight: 700; fill: #fff; pointer-events: none; }
+.train.dark text { fill: #000; }
+.train.sel rect { stroke: #fff; stroke-width: 2; }
+header.topbar label { font-weight: 400; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }

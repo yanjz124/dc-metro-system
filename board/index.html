@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metro Board</title>
+<meta name="description" content="A replica of the WMATA Metrorail platform arrival sign, driven by the live WMATA API.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23061a48'/><circle cx='16' cy='16' r='10' fill='%23BF0D3E'/><text x='16' y='21' font-size='14' font-family='Arial' font-weight='700' fill='%23fff' text-anchor='middle'>R</text></svg>">
+</head>
+<body>
+
+<main id="boards" aria-live="polite"></main>
+
+<button id="gear" aria-label="Settings" title="Settings (press S)">&#9881;</button>
+
+<aside id="panel" hidden>
+  <h2>Metro Board <a href="../" style="font-size:13px;font-weight:400;margin-left:8px">&#8962; Metro System</a></h2>
+  <p id="pstatus" class="status">Loading…</p>
+
+  <h3>Display</h3>
+  <label>Station
+    <select id="station"></select>
+  </label>
+
+  <label id="levelLabel" style="display:none">Level
+    <select id="level"></select>
+  </label>
+
+  <label>Platform
+    <select id="group">
+      <option value="all">Both platforms, one sign each (stacked)</option>
+      <option value="mix">Both platforms in one list (island-platform sign)</option>
+      <option value="1">Platform 1 only</option>
+      <option value="2">Platform 2 only</option>
+    </select>
+  </label>
+
+  <label>Look
+    <select id="theme">
+      <option value="lcd">LCD screen (current signs)</option>
+      <option value="led">LED dot matrix (classic signs)</option>
+    </select>
+  </label>
+
+  <label>Rows per board
+    <input id="rows" type="number" min="1" max="12" value="5">
+  </label>
+
+  <h3>WMATA API</h3>
+  <label>API key
+    <input id="key" type="password" autocomplete="off" placeholder="leave blank to use the shared demo key">
+  </label>
+  <p class="hint">
+    Free at <a href="https://developer.wmata.com/" target="_blank" rel="noopener">developer.wmata.com</a>.
+    The demo key is shared by everyone and rate limited. Yours is stored only in this browser.
+  </p>
+
+  <h3>Live door cue</h3>
+  <label>WMATA GIS train feed
+    <select id="live">
+      <option value="on">On: BRD / ARR the moment it happens</option>
+      <option value="off">Off: predictions only</option>
+    </select>
+  </label>
+  <p id="liveStatus" class="status">live feed: off</p>
+  <p class="hint">Reads WMATA's own live train map (undocumented, no key) every few seconds to see when a train at this platform opens its doors. See <a href="https://github.com/yanjz124/metro-board/blob/main/GIS-FEED.md" target="_blank" rel="noopener">GIS-FEED.md</a>. If it goes away the board carries on with predictions alone.</p>
+
+  <h3>Hardware LED board</h3>
+  <label>Output
+    <select id="hw">
+      <option value="none">Off</option>
+      <option value="ws">WebSocket (JSON frame per refresh)</option>
+      <option value="serial">Web Serial (binary frame per refresh)</option>
+    </select>
+  </label>
+  <label id="hwUrlLabel">WebSocket URL
+    <input id="hwUrl" type="text" placeholder="ws://192.168.1.50:81">
+  </label>
+  <p id="hwStatus" class="status">hardware: off</p>
+  <p class="hint">Frame format is documented in <a href="https://github.com/yanjz124/metro-board/blob/main/HARDWARE.md" target="_blank" rel="noopener">HARDWARE.md</a>. Serial needs Chrome or Edge and a click on Apply to pick the port.</p>
+
+  <div class="row">
+    <button id="save">Apply</button>
+    <button id="close" class="secondary" type="button">Close</button>
+  </div>
+
+  <p class="hint" style="margin-top:20px">
+    Data from the <a href="https://developer.wmata.com/" target="_blank" rel="noopener">WMATA API</a>, refreshed every 20 seconds.
+    Not affiliated with WMATA. Crowding icons are not available from the public API.
+    Keys: <kbd>S</kbd> settings, <kbd>F</kbd> fullscreen, <kbd>Esc</kbd> close.
+  </p>
+</aside>
+
+<script src="../stations.js"></script>
+<script src="ledfont.js"></script>
+<script src="led.js"></script>
+<script src="hardware.js"></script>
+<script src="gis.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

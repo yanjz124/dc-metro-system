@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bus bays · Metro System</title>
+<meta name="description" content="Bus departure board for the bus bays at a Metrorail station, from the WMATA NextBus API and WMATA's live bus positions.">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="bus.css">
+</head>
+<body>
+<main class="content" id="main">
+  <section id="bays"></section>
+  <aside id="side">
+    <h2>Approaching now <span class="muted" id="nearNote"></span></h2>
+    <div id="near" class="muted">Loading live buses…</div>
+  </aside>
+</main>
+<script src="../stations.js"></script>
+<script src="../common.js"></script>
+<script src="bus.js"></script>
+</body>
+</html>

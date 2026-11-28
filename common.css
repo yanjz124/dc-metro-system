@@ -1,0 +1,52 @@
+/* Shared look for the Metro System pages (not the board, which has its own full-bleed style). */
+:root {
+  --bg: #061a48;
+  --bg2: #0b2460;
+  --panel: #0e1b3d;
+  --ink: #ffffff;
+  --muted: #9fb0d8;
+  --accent: #3f82f2;
+  --ok: #2ee57a;
+  --warn: #ffd100;
+  --err: #ff6b6b;
+  --RD: #BF0D3E; --OR: #ED8B00; --YL: #FFD100; --GR: #00B140; --BL: #009CDE; --SV: #919D9D;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+  font-family: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif; }
+a { color: #8fc1ff; }
+body.page { display: flex; flex-direction: column; }
+header.topbar {
+  display: flex; align-items: center; gap: 14px; padding: 8px 14px;
+  background: var(--accent); color: #fff; font-weight: 700; flex: 0 0 auto;
+}
+header.topbar a.home { color: #fff; text-decoration: none; font-weight: 700; opacity: .9; }
+header.topbar a.home:hover { opacity: 1; }
+header.topbar .title { font-size: 18px; }
+header.topbar .spacer { flex: 1; }
+header.topbar .status { font-weight: 400; font-size: 13px; opacity: .9; }
+header.topbar button { background: rgba(255,255,255,.18); border: 0; color: #fff; border-radius: 4px; padding: 5px 10px; cursor: pointer; font-weight: 700; }
+header.topbar button:hover { background: rgba(255,255,255,.3); }
+main.content { flex: 1 1 auto; min-height: 0; position: relative; }
+.ln { display: inline-block; min-width: 1.9em; padding: 0 .3em; border-radius: 1em; text-align: center; font-weight: 700; color: #fff; font-size: .85em; line-height: 1.6em; }
+.ln.RD { background: var(--RD); } .ln.OR { background: var(--OR); } .ln.YL { background: var(--YL); color: #000; }
+.ln.GR { background: var(--GR); } .ln.BL { background: var(--BL); } .ln.SV { background: var(--SV); color: #000; }
+.ln.NA { background: #4a5570; }
+select, input, button.ctl {
+  background: #1d2129; color: #fff; border: 1px solid #3a4150; border-radius: 4px; padding: 6px 8px; font-size: 14px;
+}
+button.ctl { cursor: pointer; } button.ctl:hover { background: #2b303b; }
+.muted { color: var(--muted); }
+.err { color: var(--err); }
+.ok { color: var(--ok); }
+table.data { border-collapse: collapse; width: 100%; font-size: 14px; }
+table.data th, table.data td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #1c2c5a; white-space: nowrap; }
+table.data th { color: var(--muted); font-weight: 400; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+.tabular { font-variant-numeric: tabular-nums; }
+/* shared key dialog */
+#keyDlg { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 50; }
+#keyDlg[hidden] { display: none; }
+#keyDlg .box { background: #111318; color: #ddd; padding: 20px; border-radius: 8px; width: min(420px, 92vw); font-size: 14px; line-height: 1.45; }
+#keyDlg h3 { margin: 0 0 8px; }
+#keyDlg input { width: 100%; margin: 8px 0; }
+#keyDlg .row { display: flex; gap: 8px; justify-content: flex-end; }

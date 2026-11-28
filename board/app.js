@@ -31,7 +31,7 @@
     // Level: at the four two-level transfer stations, which level's boards to show
     // ("all" = both, stacked). A station code naming the second level implies it.
     level: params.get("level") || stored.level || "all",
-    group: pick("group", /^(all|1|2)$/, "all"),
+    group: pick("group", /^(all|mix|1|2)$/, "all"),   // mix = one list for both tracks, as on an island platform
     theme: pick("theme", /^(lcd|led)$/, "lcd"),
     rows: params.has("rows") ? clampInt(params.get("rows"), 1, 12) : (stored.rows || null),
     key: localStorage.getItem("wmataKey") || "",
@@ -187,7 +187,7 @@
     const out = [];
     for (const code of codes) {
       for (const g of want) {
-        const list = trains.filter((t) => t.Group === g && (station.c.length < 2 || t.LocationCode === code));
+        const list = trains.filter((t) => (g === "mix" || t.Group === g) && (station.c.length < 2 || t.LocationCode === code));
         list.sort((a, b) => minVal(a.Min) - minVal(b.Min));
         if (settings.group === "all" && list.length === 0 && trains.length) continue;
         out.push({ g, code, list });

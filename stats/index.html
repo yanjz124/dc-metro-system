@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dwell & headways · Metro System</title>
+<meta name="description" content="Records real Metrorail dwell times, headways and terminal layovers from WMATA's live train feed while the page is open.">
+<link rel="stylesheet" href="../common.css">
+<link rel="stylesheet" href="stats.css">
+</head>
+<body>
+<main class="content">
+  <p class="notice">
+    <b>Records only while this tab is open.</b> Every 4 seconds it reads WMATA's live train layer, which says when a train is
+    standing at a platform and whether its doors are open, and turns that into dwell times (doors open to doors closed),
+    platform times (arrival to departure), headways (door-open to door-open on the same track) and terminal layovers.
+    WMATA does not publish any of these. Everything is kept in this browser only.
+    A median needs a handful of trains before it means anything, and an interval marked <i>inferred</i> had its end
+    guessed because a poll missed the closing state. A 4 s poll adds up to ±4 s of error to every interval.
+    <span id="runinfo"></span>
+  </p>
+
+  <div class="grid">
+    <section class="card wide">
+      <h2>At platforms now <small id="liveCount"></small></h2>
+      <div class="wrap"><table class="data" id="live"><thead><tr>
+        <th>Line</th><th>Cars</th><th>Station</th><th>Track</th><th>Destination</th><th>State</th><th class="num">On platform</th><th class="num">Doors open</th>
+      </tr></thead><tbody></tbody></table></div>
+      <div class="empty" id="liveEmpty">No train at a platform (or the recorder is paused).</div>
+    </section>
+
+    <section class="card">
+      <h2>Dwell by station <small>doors open → closed</small></h2>
+      <div class="wrap"><table class="data sortable" id="dwell"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>Headways <small>door-open to door-open, same track and line</small></h2>
+      <div class="wrap"><table class="data sortable" id="headway"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>Terminal layovers <small>platform time at the train's own terminal</small></h2>
+      <div class="wrap"><table class="data sortable" id="layover"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>By line</h2>
+      <div class="wrap"><table class="data sortable" id="lines"></table></div>
+    </section>
+
+    <section class="card wide">
+      <h2>Recent events <small id="eventCount"></small></h2>
+      <ul id="recent"></ul>
+    </section>
+  </div>
+</main>
+
+<script src="../stations.js"></script>
+<script src="../common.js"></script>
+<script src="recorder.js"></script>
+<script src="stats.js"></script>
+</body>
+</html>
