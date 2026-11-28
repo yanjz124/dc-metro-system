@@ -1,4 +1,4 @@
-/* Live system map: every train on WMATA's own track model, no basemap.
+/* Live system map: every train on WMATA's own track model, over OpenStreetMap by default.
    Tracks and platforms come from /data (static copies of the GIS layers), trains
    from the GIS train layer via JSONP every 3 s, interpolated between polls. */
 
@@ -16,8 +16,10 @@
 
   // ---------- settings ----------
   const stored = JSON.parse(localStorage.getItem("metroMap") || "{}");
-  const settings = Object.assign({ lines: { RD: true, OR: true, YL: true, GR: true, BL: true, SV: true }, nonrev: true, yards: true, labels: true, follow: false, side: true, basemap: "none" }, stored);
-  if (!/^(none|esri|osm)$/.test(settings.basemap)) settings.basemap = "none";
+  const settings = Object.assign({ lines: { RD: true, OR: true, YL: true, GR: true, BL: true, SV: true }, nonrev: true, yards: true, labels: true, follow: false, side: true, basemap: "osm" }, stored);
+  if (!/^(none|esri|osm)$/.test(settings.basemap)) settings.basemap = "osm";
+  // Settings saved before the base map became the default still hold "none"; apply the new default once.
+  if (!stored.v2) { settings.basemap = "osm"; settings.v2 = true; }
   function persist() { localStorage.setItem("metroMap", JSON.stringify(settings)); }
 
   // ---------- chrome ----------

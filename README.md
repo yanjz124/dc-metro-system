@@ -11,7 +11,7 @@ Live: https://yanjz124.github.io/metro-board/
 | --- | --- |
 | [`/`](https://yanjz124.github.io/metro-board/) | Hub: feed status, current rail incidents, entrances to everything below |
 | [`/board/`](https://yanjz124.github.io/metro-board/board/) | The platform arrival sign, full screen (details below) |
-| [`/map/`](https://yanjz124.github.io/metro-board/map/) | Every train on the real track geometry, moving every few seconds, with door state; crossovers, pockets and yards |
+| [`/map/`](https://yanjz124.github.io/metro-board/map/) | Every train on the real track geometry over OpenStreetMap (or Esri dark gray, or no base map), moving every few seconds, with door state; crossovers, pockets and yards |
 | [`/diagram/`](https://yanjz124.github.io/metro-board/diagram/) | Control-room track diagram: lines as two tracks of circuits, stations, interlockings, occupied circuits lit |
 | [`/bus/`](https://yanjz124.github.io/metro-board/bus/) | Bus bays at a rail station with next departures and the buses approaching |
 | [`/stats/`](https://yanjz124.github.io/metro-board/stats/) | Records door open/close times while open; dwell times, headways and terminal layovers |
