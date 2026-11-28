@@ -8,11 +8,16 @@
   const POLL_MS = 3000;
   const ANIM_MS = 2500;
   const SNAP_M = 40;
+  // Web Mercator metres are stretched by 1/cos(lat) at DC; MERC_K converts real metres to projected.
+  const MERC_K = 1 / Math.cos(38.9 * Math.PI / 180);
+  const SNAP_P = SNAP_M * MERC_K;
+  const R = 6378137, WORLD = 2 * Math.PI * R;
   const $ = (id) => document.getElementById(id);
 
   // ---------- settings ----------
   const stored = JSON.parse(localStorage.getItem("metroMap") || "{}");
-  const settings = Object.assign({ lines: { RD: true, OR: true, YL: true, GR: true, BL: true, SV: true }, nonrev: true, yards: true, labels: true, follow: false, side: true }, stored);
+  const settings = Object.assign({ lines: { RD: true, OR: true, YL: true, GR: true, BL: true, SV: true }, nonrev: true, yards: true, labels: true, follow: false, side: true, basemap: "none" }, stored);
+  if (!/^(none|esri|osm)$/.test(settings.basemap)) settings.basemap = "none";
   function persist() { localStorage.setItem("metroMap", JSON.stringify(settings)); }
 
   // ---------- chrome ----------
@@ -51,6 +56,15 @@
     $(id).checked = !!settings[key];
     $(id).addEventListener("change", () => { settings[key] = $(id).checked; persist(); staticDirty = true; dirty = true; refreshLists(); });
   }
+  $("basemap").value = settings.basemap;
+  $("basemap").addEventListener("change", () => { settings.basemap = $("basemap").value; persist(); syncAttribution(); staticDirty = true; dirty = true; });
+  function syncAttribution() {
+    const a = $("attrib");
+    const text = { esri: "Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors", osm: "\u00a9 OpenStreetMap contributors" }[settings.basemap];
+    a.hidden = !text;
+    a.textContent = text || "";
+  }
+  syncAttribution();
 
   // ---------- geometry ----------
   // view: centre in projected metres, scale in px per metre
@@ -88,7 +102,7 @@
       const kind = classify(t.t);
       const colors = kind === "main" ? colorsFor(t) : [];
       for (const path of t.p) {
-        const pts = path.map(([lon, lat]) => Metro.toXY(lon, lat));
+        const pts = path.map(([lon, lat]) => Metro.toMerc(lon, lat));
         let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
         for (const [x, y] of pts) { bx0 = Math.min(bx0, x); by0 = Math.min(by0, y); bx1 = Math.max(bx1, x); by1 = Math.max(by1, y); }
         segs.push({ kind, colors, pts, bbox: [bx0, by0, bx1, by1], raw: t });
@@ -96,9 +110,9 @@
       }
     }
     bbox = [minx, miny, maxx, maxy];
-    for (const p of plats) for (const ring of p.rings) platforms.push(ring.map(([lon, lat]) => Metro.toXY(lon, lat)));
+    for (const p of plats) for (const ring of p.rings) platforms.push(ring.map(([lon, lat]) => Metro.toMerc(lon, lat)));
     for (const s of STATIONS) {
-      const [x, y] = Metro.toXY(s.x, s.y);
+      const [x, y] = Metro.toMerc(s.x, s.y);
       stations.push({ s, x, y, major: s.c.length > 1 || s.l.length > 1 });
     }
   }
@@ -140,6 +154,7 @@
     const c = staticLayer.getContext("2d");
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, W, H);
+    drawTiles(c);
     c.lineCap = "round"; c.lineJoin = "round";
     const z = view.scale;
     const wMain = Math.min(9, Math.max(2.5, z * 60));
@@ -202,6 +217,54 @@
     staticDirty = false;
   }
 
+  // ---------- base map tiles (optional, no key) ----------
+  const tiles = new Map();          // "src/z/x/y" -> Image (insertion order = age)
+  const TILE_CAP = 400;
+  function tileUrl(src, z, x, y) {
+    // Esri World Dark Gray: {z}/{y}/{x}, no key needed, attribution required, max zoom 16.
+    if (src === "esri") return "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/" + z + "/" + y + "/" + x;
+    return "https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png";
+  }
+  function getTile(src, z, x, y) {
+    const key = src + "/" + z + "/" + x + "/" + y;
+    let img = tiles.get(key);
+    if (img) return img;
+    img = new Image();
+    img.decoding = "async";
+    img.onload = () => { img.ok = true; staticDirty = true; dirty = true; };   // the next frame redraws from the cache for the current view
+    img.onerror = () => { img.failed = true; };
+    img.src = tileUrl(src, z, x, y);
+    tiles.set(key, img);
+    while (tiles.size > TILE_CAP) { const k = tiles.keys().next().value; tiles.delete(k); }
+    return img;
+  }
+  function drawTiles(c) {
+    const src = settings.basemap;
+    if (src === "none") return;
+    // one tile pixel ~ one device pixel: CARTO serves @2x tiles, OSM does not, so OSM steps up a zoom on hi-dpi
+    let z = Math.round(Math.log2(view.scale * WORLD / 256));
+    if (dpr > 1) z += 1;
+    z = Math.max(0, Math.min(src === "esri" ? 16 : 19, z));
+    const n = Math.pow(2, z);
+    const size = view.scale * WORLD / n;                 // css px per tile at this view
+    const [mx0, my0] = fromScreen(0, 0), [mx1, my1] = fromScreen(W, H);
+    const [tx0, ty0] = Metro.mercToTile(mx0, my0, z), [tx1, ty1] = Metro.mercToTile(mx1, my1, z);
+    const xa = Math.max(0, Math.floor(tx0)), xb = Math.min(n - 1, Math.floor(tx1));
+    const ya = Math.max(0, Math.floor(ty0)), yb = Math.min(n - 1, Math.floor(ty1));
+    if (xb - xa > 40 || yb - ya > 40) return;            // absurd range (should not happen with the zoom choice)
+    for (let x = xa; x <= xb; x++) {
+      for (let y = ya; y <= yb; y++) {
+        const img = getTile(src, z, x, y);
+        if (!img.ok) continue;
+        const px = x / n * WORLD - WORLD / 2, py = y / n * WORLD - WORLD / 2;
+        const [sx, sy] = toScreen(px, py);
+        c.drawImage(img, sx, sy, size + 0.6, size + 0.6);
+      }
+    }
+    c.fillStyle = src === "esri" ? "rgba(6,26,72,0.45)" : "rgba(6,26,72,0.72)";
+    c.fillRect(0, 0, W, H);
+  }
+
   // ---------- trains ----------
   const trains = new Map();   // id -> { d (latest data), fx, fy, tx, ty, t0, alpha, gone, snap }
   let lastUpdate = null;
@@ -230,16 +293,24 @@
     const seen = new Set();
     for (const d of list) {
       if (d.lon == null) continue;
-      const [x, y] = Metro.toXY(d.lon, d.lat);
+      const [x, y] = Metro.toMerc(d.lon, d.lat);
       seen.add(d.id);
       let tr = trains.get(d.id);
       if (!tr) {
-        tr = { d, fx: x, fy: y, tx: x, ty: y, t0: now, alpha: 0, gone: false, snap: null };
+        tr = { d, fx: x, fy: y, tx: x, ty: y, t0: now, alpha: 0, gone: false, snap: null,
+          line: d.line, lineName: d.lineName, revenue: d.revenue, pending: null };
         trains.set(d.id, tr);
       } else {
         const [cx, cy] = pos(tr, now);
         tr.fx = cx; tr.fy = cy; tr.tx = x; tr.ty = y; tr.t0 = now; tr.gone = false;
-        tr.d = d;
+        // TRACKLINE is the operational assignment and can flip for a poll or two while a
+        // run is turned or reassigned; only adopt a new line after two consecutive polls.
+        const key = (d.line || "") + "|" + d.lineName + "|" + d.revenue;
+        const shown = (tr.line || "") + "|" + tr.lineName + "|" + tr.revenue;
+        if (key === shown) tr.pending = null;
+        else if (tr.pending === key) { tr.line = d.line; tr.lineName = d.lineName; tr.revenue = d.revenue; tr.pending = null; }
+        else tr.pending = key;
+        tr.d = Object.assign({}, d, { line: tr.line, lineName: tr.lineName, revenue: tr.revenue, reportedLine: d.lineName });
       }
       tr.snap = snapTrain(d, x, y);
     }
@@ -269,11 +340,11 @@
     return { d: best, frac: bestFrac };
   }
   function snapTrain(d, x, y) {
-    let best = null, bestD = SNAP_M, bestFrac = 0;
-    let matchBest = null, matchD = SNAP_M, matchFrac = 0;
+    let best = null, bestD = SNAP_P, bestFrac = 0;
+    let matchBest = null, matchD = SNAP_P, matchFrac = 0;
     for (const s of segs) {
       const b = s.bbox;
-      if (x < b[0] - SNAP_M || x > b[2] + SNAP_M || y < b[1] - SNAP_M || y > b[3] + SNAP_M) continue;
+      if (x < b[0] - SNAP_P || x > b[2] + SNAP_P || y < b[1] - SNAP_P || y > b[3] + SNAP_P) continue;
       const r = distToPoly(s.pts, x, y);
       if (r.d < bestD) { bestD = r.d; best = s; bestFrac = r.frac; }
       if (d.track && s.raw.c === d.track && r.d < matchD) { matchD = r.d; matchBest = s; matchFrac = r.frac; }
@@ -282,7 +353,7 @@
     if (!s) return null;
     const frac = matchBest ? matchFrac : bestFrac;
     const chm = s.raw.fc != null && s.raw.tc != null ? s.raw.fc + (s.raw.tc - s.raw.fc) * frac : null;
-    return { seg: s, dist: matchBest ? matchD : bestD, chm };
+    return { seg: s, dist: (matchBest ? matchD : bestD) / MERC_K, chm };
   }
   function nodeStation(node) {
     if (!node) return null;
@@ -347,7 +418,8 @@
     const d = tr.d;
     $("selId").textContent = d.id;
     const rows = [
-      ["Line", d.line ? Metro.lineBadge(d.line) + " " + Metro.esc(d.lineName) : Metro.esc(d.lineName || "non-revenue")],
+      ["Line", (d.line ? Metro.lineBadge(d.line) + " " + Metro.esc(d.lineName) : Metro.esc(d.lineName || "non-revenue")) +
+        (tr.pending ? ' <span class="muted">(feed now says ' + Metro.esc(d.reportedLine) + ")</span>" : "")],
       ["Cars", Metro.esc(d.cars)],
       ["Destination", Metro.esc(d.destName || "no passengers") + (d.dest ? " (" + Metro.esc(d.dest) + ")" : "")],
       ["Track", Metro.esc(d.track || "?") + (d.dir ? ", direction " + Metro.esc(d.dir) : "")],
@@ -373,7 +445,7 @@
       const [x, y] = pos(tr, now);
       const [sx, sy] = toScreen(x, y);
       if (sx < -50 || sx > W + 50 || sy < -50 || sy > H + 50) continue;
-      const len = Math.max(12, (d.cars || 6) * 23 * z);
+      const len = Math.max(12, (d.cars || 6) * 23 * MERC_K * z);
       const wid = Math.max(6, Math.min(16, len * 0.3));
       const h = ((d.heading || 0) * Math.PI) / 180;
       ctx.save();
@@ -568,6 +640,6 @@
     Metro.poll(update, POLL_MS);
   }).catch((e) => Metro.status("could not load track data: " + e.message, true));
 
-  // MetroMap.setView({ cx, cy, scale }) recentres (cx/cy from Metro.toXY); fit() refits to the visible area.
-  window.MetroMap = { view, trains, segs, settings, fit, setView, redraw, select, update };
+  // MetroMap.setView({ cx, cy, scale }) recentres (cx/cy from Metro.toMerc); fit() refits to the visible area.
+  window.MetroMap = { view, trains, segs, settings, tiles, fit, setView, redraw, select, update };
 })();

@@ -21,6 +21,7 @@
   </div>
 
   <div id="tip" hidden></div>
+  <div id="attrib" hidden></div>
 
   <button id="sideToggle" title="Show / hide panel">&#9776;</button>
 
@@ -37,6 +38,13 @@
       <label class="chk"><input type="checkbox" id="nonrev" checked> Non-revenue trains</label>
       <label class="chk"><input type="checkbox" id="yards" checked> Yards and shops</label>
       <label class="chk"><input type="checkbox" id="labels" checked> Station labels</label>
+      <label class="sel">Base map
+        <select id="basemap">
+          <option value="none">None (track model only)</option>
+          <option value="esri">Dark gray streets (Esri)</option>
+          <option value="osm">OpenStreetMap</option>
+        </select>
+      </label>
     </section>
 
     <section>

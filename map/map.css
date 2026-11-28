@@ -45,3 +45,8 @@ main.content { overflow: hidden; }
 #selBody dt { color: var(--muted); }
 #selBody dd { margin: 0; }
 kbd { background: #2b303b; border-radius: 3px; padding: 0 5px; font-family: inherit; }
+
+#attrib { position: absolute; left: 0; bottom: 0; z-index: 3; font-size: 11px; color: #cfd6e6; background: rgba(6,26,72,.75); padding: 2px 6px; border-top-right-radius: 4px; pointer-events: none; }
+#attrib[hidden] { display: none; }
+#side .sel { display: block; margin: 8px 0; font-size: 13px; color: var(--muted); }
+#side .sel select { display: block; width: 100%; margin-top: 4px; }
