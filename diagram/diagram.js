@@ -8,10 +8,7 @@
   "use strict";
 
   const LINE_ORDER = ["RD", "OR", "SV", "BL", "YL", "GR"];
-  const ROW_H = 165;         // vertical space per line
   const LEFT = 110;          // left margin for the line label
-  const TRACK_H = 8;         // circuit block height
-  const TRACK_GAP = 26;      // y distance between track 1 and track 2
   const POS_MS = 10000, GIS_MS = 4000, INC_MS = 60000;
 
   const $ = (id) => document.getElementById(id);
@@ -20,6 +17,9 @@
 
   let cellW = 5;                      // px per circuit on track 1
   let view = /^(RD|OR|SV|BL|YL|GR)$/.test(params.get("line")) ? params.get("line") : "all";
+  // ?station=B01 (from the stations page): show its line(s), centre it, flash it.
+  const focusStation = Metro.station(params.get("station") || "");
+  if (focusStation && !params.has("line")) view = focusStation.l.length === 1 ? focusStation.l[0] : "all";
 
   // ---------- data model ----------
   let C = new Map();                  // circuit id -> [id, track, left[], right[]]
@@ -148,76 +148,122 @@
     return n.replace(/-.*$/, "").replace(/\s*\(.*\)$/, "").replace(/\//g, " ").slice(0, 16);
   }
 
+  // Geometry per mode. Single-line mode uses the vertical room: taller blocks, the two
+  // tracks far enough apart for the station labels to sit between them, markers outside.
+  let G = null;
+  function geom() {
+    return view === "all"
+      ? { th: 8, gap: 26, font: 10, mh: 14, rowH: 165, top: 48, between: false }
+      : { th: 14, gap: 118, font: 13, mh: 20, rowH: 240, top: 44, between: true };
+  }
+  // Smallest cell width at which station labels stay readable: with alternate labels
+  // staggered, labels two stations apart must be ~0.9 of the font height apart
+  // (labels are rotated 45 degrees, so x distance counts 0.707), never under 3 px/circuit.
+  function legibleMin() {
+    const g = geom();
+    const shown = view === "all" ? LINE_ORDER : [view];
+    // Generous floors: every label readable without stagger on a 1920 px window
+    // (longest line, Silver, then scrolls a little); single-line mode gets more room.
+    let need = view === "all" ? 5.5 : 7.5;
+    for (const l of shown) {
+      const idx = lines[l].stations.map((s) => s.i1);
+      for (let i = 0; i + 2 < idx.length; i++) need = Math.max(need, 0.9 * g.font / 0.707 / (idx[i + 2] - idx[i]));
+    }
+    return need;
+  }
+  function fitWidth() {
+    const shown = view === "all" ? LINE_ORDER : [view];
+    const maxN = Math.max(...shown.map((l) => lines[l].t1.length));
+    return Math.max(1.2, ($("scroller").clientWidth - LEFT - 50) / maxN);
+  }
+
   function draw() {
     svg = $("svg");
     svg.innerHTML = "";
     rects = new Map();
+    G = geom();
     staticLayer = el("g", { id: "static" }, svg);
     trainLayer = el("g", { id: "trains" }, svg);
     const shown = view === "all" ? LINE_ORDER : [view];
+    const labelH = G.font * 0.9;                       // perpendicular room a label needs
+    const minSep = labelH / 0.707;                     // x distance giving that room at 45 degrees
+    // When zoomed below the legible minimum, show every k-th label instead of mush.
+    let step = 1;
+    if (cellW < legibleMin()) {
+      let minGap = Infinity;
+      for (const l of shown) { const idx = lines[l].stations.map((s) => s.i1); for (let i = 0; i + 1 < idx.length; i++) minGap = Math.min(minGap, idx[i + 1] - idx[i]); }
+      step = Math.min(4, Math.max(1, Math.ceil(minSep / (minGap * cellW) / 2)));
+    }
     let width = 0, y = 0;
     for (const line of shown) {
       const L = lines[line];
       const { x1, x2 } = layoutLine(L);
       L.x1 = x1; L.x2 = x2;
-      const y1 = y + 48, y2 = y1 + TRACK_GAP;
+      const y1 = y + G.top, y2 = y1 + G.gap;
       L.y1 = y1; L.y2 = y2;
       const g = el("g", { class: "line", "data-line": line }, staticLayer);
-      // line label
       const col = Metro.LINES[line].color;
+      const dark = line === "YL" || line === "SV";
       el("rect", { x: 8, y: y1 - 4, width: 90, height: 34, rx: 6, fill: col }, g);
-      text(16, y1 + 11, Metro.LINES[line].name + " Line", "line-lbl", g, { fill: line === "YL" || line === "SV" ? "#000" : "#fff" });
-      text(16, y1 + 24, L.t1.length + " / " + L.t2.length + " circuits", "line-sub", g, { fill: line === "YL" || line === "SV" ? "#222" : "#dde" });
-      // rails (thin line under the blocks so gaps read as track)
-      el("line", { x1: x1[0], y1: y1 + TRACK_H / 2, x2: x1[x1.length - 1] + cellW, y2: y1 + TRACK_H / 2, class: "rail" }, g);
-      el("line", { x1: x2[0], y1: y2 + TRACK_H / 2, x2: x2[x2.length - 1] + cellW, y2: y2 + TRACK_H / 2, class: "rail" }, g);
-      // circuit blocks
+      text(16, y1 + 11, Metro.LINES[line].name + " Line", "line-lbl", g, { fill: dark ? "#000" : "#fff" });
+      text(16, y1 + 24, L.t1.length + " / " + L.t2.length + " circuits", "line-sub", g, { fill: dark ? "#222" : "#dde" });
+      el("line", { x1: x1[0], y1: y1 + G.th / 2, x2: x1[x1.length - 1] + cellW, y2: y1 + G.th / 2, class: "rail" }, g);
+      el("line", { x1: x2[0], y1: y2 + G.th / 2, x2: x2[x2.length - 1] + cellW, y2: y2 + G.th / 2, class: "rail" }, g);
       const blocks = el("g", { class: "blocks" }, g);
       const addRect = (id, x, w, yy, track, i) => {
-        const r = el("rect", { x, y: yy, width: Math.max(w - 0.6, 0.8), height: TRACK_H, class: "trk", "data-c": id, "data-line": line, "data-track": track, "data-i": i }, blocks);
+        const r = el("rect", { x, y: yy, width: Math.max(w - 0.6, 0.8), height: G.th, class: "trk", "data-c": id, "data-line": line, "data-track": track, "data-i": i }, blocks);
         if (!rects.has(id)) rects.set(id, []);
         rects.get(id).push(r);
       };
       L.t1.forEach(([seq, id], i) => addRect(id, x1[i], cellW, y1, 1, i));
       L.t2.forEach(([seq, id], j) => addRect(id, x2[j], (j < x2.length - 1 ? x2[j + 1] - x2[j] : cellW), y2, 2, j));
-      // track numbers
-      text(LEFT - 14, y1 + TRACK_H - 1, "1", "line-sub", g, { "text-anchor": "end" });
-      text(LEFT - 14, y2 + TRACK_H - 1, "2", "line-sub", g, { "text-anchor": "end" });
+      text(LEFT - 14, y1 + G.th - 1, "1", "line-sub", g, { "text-anchor": "end" });
+      text(LEFT - 14, y2 + G.th - 1, "2", "line-sub", g, { "text-anchor": "end" });
       // switches
       for (const s of L.switches) {
         const xs = s.track === 1 ? x1 : x2;
         const x0 = xs[s.i] + (s.side === "R" ? (s.track === 1 ? cellW : (xs[s.i + 1] || xs[s.i] + cellW) - xs[s.i]) : 0);
         if (s.kind === "sw" && s.pair) {
-          if (s.track !== 1) continue;   // drawn once from track 1
+          if (s.track !== 1) continue;
           const xb = x2[s.pair.i] + (s.pair.side === "R" ? cellW : 0);
-          el("line", { x1: x0, y1: y1 + TRACK_H, x2: xb, y2: y2, class: "sw" }, g);
-          el("title", {}, g.lastChild).textContent = "crossover between track 1 (circuit " + s.id + ") and track 2 (circuit " + s.pair.id + ")";
+          const ln = el("line", { x1: x0, y1: y1 + G.th, x2: xb, y2: y2, class: "sw" }, g);
+          el("title", {}, ln).textContent = "crossover between track 1 (circuit " + s.id + ") and track 2 (circuit " + s.pair.id + ")";
           continue;
         }
         const up = s.track === 1;
         const dir = s.side === "R" ? 1 : -1;
-        const yA = up ? y1 : y2 + TRACK_H, yB = up ? y1 - 9 : y2 + TRACK_H + 9;
+        const yA = up ? y1 : y2 + G.th, yB = up ? y1 - 9 : y2 + G.th + 9;
         const ln = el("line", { x1: x0, y1: yA, x2: x0 + dir * 7, y2: yB, class: "sw " + (s.kind === "junc" ? "junc" : s.kind === "yard" || s.kind === "pocket" ? "yard" : "") }, g);
         el("title", {}, ln).textContent = (s.kind === "sw" ? "switch (circuit " + s.target + " not in the published graph)" : s.kind === "junc" ? "junction with " + s.label + " line, circuit " + s.target : s.kind + " track via circuit " + s.target) + " at circuit " + s.id;
         if (s.kind === "yard" || s.kind === "pocket" || s.kind === "junc")
           text(x0 + dir * 9, up ? yB - 2 : yB + 8, s.label, "sw-lbl", g, { "text-anchor": dir > 0 ? "start" : "end", fill: s.kind === "junc" ? "#ff7ab8" : "#ffd100" });
       }
-      // stations
-      for (const s of L.stations) {
+      // stations: ticks with a wide invisible hit area (hover shows the name even when
+      // the label is hidden), labels staggered where neighbours are too close.
+      let prevX = -Infinity, stagger = 0;
+      L.stations.forEach((s, k) => {
         const x = x1[s.i1] + cellW / 2;
-        el("line", { x1: x, y1: y1 - 3, x2: x, y2: y2 + TRACK_H + 3, class: "stn" }, g);
+        el("line", { x1: x, y1: y1 - 3, x2: x, y2: y2 + G.th + 3, class: "stn", "data-stn-tick": s.code }, g);
+        el("rect", { x: x - 4, y: y1 - 3, width: 8, height: y2 + G.th + 6 - y1, fill: "transparent", "data-stn": s.code }, g);
+        if (k % step !== 0) return;
         const st = Metro.station(s.code);
         const major = st && st.l.length > 1;
-        const t = text(x + 3, y2 + TRACK_H + 46, shortName(s.code), "stn-lbl" + (major ? " major" : ""), g);
-        t.setAttribute("transform", "rotate(-45 " + (x + 3) + " " + (y2 + TRACK_H + 46) + ")");
-        t.setAttribute("data-stn", s.code);
-      }
+        stagger = (x - prevX < minSep) ? 1 - stagger : 0;
+        prevX = x;
+        let lx, ly, rot;
+        if (G.between) { lx = x + 4; ly = y2 - 8 - stagger * 14; rot = -60; }
+        else { lx = x + 3; ly = y2 + G.th + 18 + stagger * 14; rot = 45; }
+        const t = text(lx, ly, shortName(s.code), "stn-lbl" + (major ? " major" : ""), g, { "data-stn": s.code });
+        t.setAttribute("transform", "rotate(" + rot + " " + lx + " " + ly + ")");
+        t.style.fontSize = G.font + "px";
+      });
       width = Math.max(width, x1[x1.length - 1] + cellW, x2[x2.length - 1] + cellW);
-      y += ROW_H;
+      y += G.rowH;
     }
     svg.setAttribute("width", width + 40);
     svg.setAttribute("height", y + 20);
     svg.setAttribute("viewBox", "0 0 " + (width + 40) + " " + (y + 20));
+    $("scroller").classList.toggle("wide", width + 40 > $("scroller").clientWidth);
     renderTrains();
   }
 
@@ -258,13 +304,15 @@
         const x = track === "1" ? L.x1[i] : L.x2[i];
         const up = track === "1";
         const label = cars + (t.DirectionNum === 1 ? " ▶ " : " ◀ ") + destShort(t);
-        const w = Math.max(34, label.length * 6.2 + 8);
-        const yy = up ? L.y1 - 18 : L.y2 + TRACK_H + 4;
+        const fs = G.mh * 0.72;
+        const w = Math.max(34, label.length * fs * 0.62 + 8);
+        const yy = up ? L.y1 - G.mh - 4 : L.y2 + G.th + 4;
         const gg = el("g", { class: "train" + (trainLine(t) === "YL" || trainLine(t) === "SV" ? " dark" : "") + (selected && selected.type === "train" && selected.id === t.TrainId ? " sel" : ""), "data-train": t.TrainId }, trainLayer);
-        el("rect", { x: x - w / 2 + cellW / 2, y: yy, width: w, height: 14, fill: trainColor(t) }, gg);
-        const tx = text(x + cellW / 2, yy + 10.5, label, "", gg, { "text-anchor": "middle" });
-        if (g && g.at && g.at.doors) el("circle", { cx: x - w / 2 + cellW / 2 - 4, cy: yy + 7, r: 3, fill: "#2ee57a" }, gg);
-        if (t.ServiceType !== "Normal") el("circle", { cx: x + w / 2 + cellW / 2 + 4, cy: yy + 7, r: 3, fill: "#ff3b1f" }, gg);
+        el("rect", { x: x - w / 2 + cellW / 2, y: yy, width: w, height: G.mh, fill: trainColor(t) }, gg);
+        const tx = text(x + cellW / 2, yy + G.mh * 0.74, label, "", gg, { "text-anchor": "middle" });
+        tx.style.fontSize = fs + "px";
+        if (g && g.at && g.at.doors) el("circle", { cx: x - w / 2 + cellW / 2 - 4, cy: yy + G.mh / 2, r: 3, fill: "#2ee57a" }, gg);
+        if (t.ServiceType !== "Normal") el("circle", { cx: x + w / 2 + cellW / 2 + 4, cy: yy + G.mh / 2, r: 3, fill: "#ff3b1f" }, gg);
       }
     }
     renderOff(off);
@@ -373,6 +421,7 @@
     });
     svg.addEventListener("mouseleave", () => { tip.hidden = true; });
     svg.addEventListener("click", (e) => {
+      if (suppressClick) { suppressClick = false; return; }
       const r = e.target.closest ? e.target.closest("[data-c], [data-train]") : null;
       svg.querySelectorAll(".trk.sel").forEach((x) => x.classList.remove("sel"));
       if (!r) { selected = null; $("detailBody").className = "muted"; $("detailBody").textContent = "Click a circuit or a train."; renderTrains(); return; }
@@ -385,20 +434,51 @@
       e.preventDefault();
       zoom(e.deltaY < 0 ? 1.25 : 0.8);
     }, { passive: false });
-    $("lineSel").addEventListener("change", (e) => { view = e.target.value; const q = new URLSearchParams(location.search); if (view === "all") q.delete("line"); else q.set("line", view); history.replaceState(null, "", "?" + q.toString()); draw(); });
+    $("lineSel").addEventListener("change", (e) => { view = e.target.value; const q = new URLSearchParams(location.search); if (view === "all") q.delete("line"); else q.set("line", view); history.replaceState(null, "", "?" + q.toString()); initialZoom(); });
     $("zin").addEventListener("click", () => zoom(1.25));
     $("zout").addEventListener("click", () => zoom(0.8));
     $("zfit").addEventListener("click", fit);
-    window.addEventListener("resize", () => { if (fitted) fit(); });
+    window.addEventListener("resize", () => { if (fitted === "fit") fit(); else if (fitted === "initial") initialZoom(); });
+    // Plain wheel scrolls sideways when the diagram is wider than the view; drag pans.
+    const sc = $("scroller");
+    sc.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || e.deltaX || sc.scrollWidth <= sc.clientWidth) return;
+      e.preventDefault();
+      sc.scrollLeft += e.deltaY;
+    }, { passive: false });
+    let drag = null;
+    sc.addEventListener("mousedown", (e) => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, sl: sc.scrollLeft, st: sc.scrollTop, moved: false }; });
+    window.addEventListener("mousemove", (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; sc.classList.add("dragging"); }
+      if (drag.moved) { sc.scrollLeft = drag.sl - dx; sc.scrollTop = drag.st - dy; }
+    });
+    window.addEventListener("mouseup", () => { if (drag && drag.moved) suppressClick = true; drag = null; sc.classList.remove("dragging"); });
   }
-  let fitted = false;
+  let fitted = "initial", suppressClick = false;
   function zoom(f) { fitted = false; cellW = Math.min(16, Math.max(1.2, cellW * f)); draw(); }
-  function fit() {
+  // "fit": the whole line in the window, however dense. Initial view: fit, but never
+  // below the legible minimum (labels readable; scroll sideways instead).
+  function fit() { cellW = fitWidth(); fitted = "fit"; draw(); }
+  function initialZoom() { cellW = Math.max(fitWidth(), legibleMin()); fitted = "initial"; draw(); }
+
+  // Scroll a station into the middle of the view and flash its tick and label.
+  function focusOn(code) {
+    const st = Metro.station(code); if (!st) return;
     const shown = view === "all" ? LINE_ORDER : [view];
-    const maxN = Math.max(...shown.map((l) => lines[l].t1.length));
-    cellW = Math.max(1.2, ($("scroller").clientWidth - LEFT - 50) / maxN);
-    fitted = true;
-    draw();
+    const line = shown.find((l) => lines[l].stations.some((s) => st.c.includes(s.code)));
+    if (!line) return;
+    const L = lines[line];
+    const s = L.stations.find((q) => st.c.includes(q.code));
+    const x = L.x1[s.i1] + cellW / 2;
+    const sc = $("scroller");
+    sc.scrollLeft = Math.max(0, x - sc.clientWidth / 2);
+    sc.scrollTop = Math.max(0, L.y1 - 60 - Math.max(0, (sc.clientHeight - G.rowH) / 2));
+    const els = [];
+    for (const c of st.c) els.push(...svg.querySelectorAll('[data-stn-tick="' + c + '"], text[data-stn="' + c + '"]'));
+    for (const e of els) e.classList.add("hi");
+    setTimeout(() => { for (const e of els) e.classList.remove("hi"); }, 5000);
   }
 
   // ---------- feeds ----------
@@ -455,8 +535,10 @@
     Metro.status("loading track data…");
     const [routes, circuits] = await Promise.all([Metro.data("routes"), Metro.data("circuits")]);
     buildModel(routes, circuits);
-    fit();
+    svg = $("svg");
     hook();
+    initialZoom();
+    if (focusStation) focusOn(focusStation.c[0]);
     pollPositions();
     Metro.poll(pollGis, GIS_MS);
     Metro.poll(pollIncidents, INC_MS);
@@ -464,7 +546,7 @@
     document.addEventListener("metro:key", () => { posDelay = POS_MS; pollPositions(); });
   }
 
-  window.Diagram = { get lines() { return lines; }, get positions() { return positions; }, get gis() { return gisById; }, onRoute, C, nearestRoute, draw, fit,
+  window.Diagram = { get lines() { return lines; }, get positions() { return positions; }, get gis() { return gisById; }, onRoute, C, nearestRoute, draw, fit, initialZoom, legibleMin, fitWidth, focusOn, get cellW() { return cellW; },
     setPositions(list) { positions = list; renderTrains(); }, get rects() { return rects; } };
   init().catch((e) => Metro.status("failed to load: " + e.message, true));
 })();

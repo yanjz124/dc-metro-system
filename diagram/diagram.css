@@ -41,3 +41,8 @@ main.content { display: flex; overflow: hidden; }
 .train.dark text { fill: #000; }
 .train.sel rect { stroke: #fff; stroke-width: 2; }
 header.topbar label { font-weight: 400; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+#scroller.wide { cursor: grab; }
+#scroller.dragging { cursor: grabbing; user-select: none; }
+.stn.hi { stroke: #ffd100; stroke-width: 4; animation: hiPulse 1s ease-in-out 5; }
+.stn-lbl.hi { fill: #ffd100; font-weight: 700; }
+@keyframes hiPulse { 50% { stroke-opacity: .25; } }

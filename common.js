@@ -192,8 +192,22 @@ const Metro = (() => {
   const KX = 111320 * Math.cos(38.9 * Math.PI / 180), KY = 110540;
   function toXY(lon, lat) { return [lon * KX, -lat * KY]; }   // y down, metres
 
+  // Web Mercator (EPSG:3857) in metres, y down, so raster tiles line up exactly.
+  const R = 6378137;
+  function toMerc(lon, lat) {
+    return [R * lon * Math.PI / 180, -R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+  }
+  function fromMerc(x, y) {
+    return [x / R * 180 / Math.PI, (2 * Math.atan(Math.exp(-y / R)) - Math.PI / 2) * 180 / Math.PI];
+  }
+  // Tile coordinate of a Mercator point at zoom z (fractional).
+  function mercToTile(x, y, z) {
+    const n = Math.pow(2, z), w = 2 * Math.PI * R;
+    return [(x + w / 2) / w * n, (y + w / 2) / w * n];
+  }
+
   function fmtTime(d = new Date()) { return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }); }
 
   return { DEMO_KEY, API, GIS, base, LINES, GIS_LINE, TRACK_LETTER_LINES, key, hasOwnKey, setKey, api, jsonp, gis, gisTrains, parseDesc,
-    data, station, stationName, nearestStation, distM, fillStationSelect, esc, lineBadge, topbar, status, poll, toXY, fmtTime };
+    data, station, stationName, nearestStation, distM, fillStationSelect, esc, lineBadge, topbar, status, poll, toXY, toMerc, fromMerc, mercToTile, fmtTime };
 })();
