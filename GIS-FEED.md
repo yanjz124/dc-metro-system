@@ -92,6 +92,15 @@ three failures it backs off to one try a minute, so a dead server costs nothing.
 A Cloudflare Worker would still be the cleaner option for caching or to hide the
 dependency.
 
+## What the site uses it for
+
+- `/board/` (`board/gis.js`): door-state cue, trains within 300 m of the station.
+- `/map/`: the whole train layer every 3 s on the simplified track model in `data/tracks.json`.
+- `/diagram/`: joins the layer to the official TrainPositions on `ITT` = `TrainId` for door state.
+- `/stats/`: the whole layer every 4 s, turned into door open/close events.
+- `/bus/`: the bus layer within 1.2 km of a station every 10 s.
+- `/stations/`: platforms, entrances and station-area bus stops, exported once into `data/`.
+
 ## Bus locations
 
 ```
@@ -102,7 +111,9 @@ BUS_LOC_WMS/MapServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=json
 such as `D80`, `P30`), `ROUTEVARNAME`, `DIRECTIONDESCRIPTION`, `SPEED`,
 `HDGDEG`, `TRIPID`, `TRIPSTARTTM`/`TRIPENDTM`, `CURRENTSTOPID`, `NEXTSTOPID`,
 `LOCATIONUPDATEDTS` (epoch ms). `maxRecordCount` is 1000, so one call gets the
-whole fleet. The `LATITUDE`/`LONGITUDE` attributes are rounded to integers; use
+whole fleet. This layer is far less reliable than the train layer: later the same
+day every query to it, even `returnCountOnly`, hung and timed out after 80 s while
+the train layer answered in 0.1 s. Treat it as best-effort. The `LATITUDE`/`LONGITUDE` attributes are rounded to integers; use
 the geometry instead.
 
 ## Track model
