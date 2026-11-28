@@ -32,7 +32,7 @@
     localStorage.setItem("busStation", stationCode);
     const q = new URLSearchParams(location.search); q.set("station", stationCode);
     history.replaceState(null, "", "?" + q.toString());
-    document.title = st.n + " bus bays · Metro System";
+    document.title = st.n + " bus bays · DC Metro System";
     preds = {};
     renderBays();
     if (predPoll) predPoll.stop();

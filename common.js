@@ -1,4 +1,4 @@
-/* Metro System: shared helpers for every page.
+/* DC Metro System: shared helpers for every page.
    - the official WMATA API (CORS, api_key header; the shared demo key by default)
    - WMATA's undocumented GIS server (no CORS, but JSONP works; see GIS-FEED.md)
    - static reference data under /data, the station list, line colours, a top bar
@@ -146,7 +146,7 @@ const Metro = (() => {
     document.body.classList.add("page");
     const h = document.createElement("header");
     h.className = "topbar";
-    h.innerHTML = '<a class="home" href="' + base + '">&#8962; Metro System</a><span class="title">' + esc(title) + "</span>" +
+    h.innerHTML = '<a class="home" href="' + base + '">&#8962; DC Metro System</a><span class="title">' + esc(title) + "</span>" +
       '<span class="spacer"></span>' + extraHtml + '<span class="status" id="topStatus"></span><button id="keyBtn" title="WMATA API key">key</button>';
     document.body.insertBefore(h, document.body.firstChild);
     const dlg = document.createElement("div");

@@ -47,7 +47,7 @@
   }
 
   function renderLanding() {
-    document.title = "Stations · Metro System";
+    document.title = "Stations · DC Metro System";
     Metro.status(STATIONS.length + " stations");
     const groups = {};
     for (const s of STATIONS) for (const l of s.l) (groups[l] = groups[l] || []).push(s);
@@ -73,7 +73,7 @@
   function title(s) { return String(s || "").toLowerCase().replace(/(^|[\s\-\/&'(])([a-z])/g, (m, p, c) => p + c.toUpperCase()).replace(/\bNw\b/g, "NW").replace(/\bNe\b/g, "NE").replace(/\bSw\b/g, "SW").replace(/\bSe\b/g, "SE").replace(/\bDc\b/g, "DC").replace(/\bMd\b/g, "MD").replace(/\bVa\b/g, "VA"); }
 
   function renderStation(st) {
-    document.title = st.n + " · Stations · Metro System";
+    document.title = st.n + " · Stations · DC Metro System";
     const codes = st.c;
     const gis = gisStations.filter((g) => codes.includes(g.code));
     const ents = entrances.filter((e) => codes.includes(e.code)).sort((a, b) => a.name.localeCompare(b.name));
