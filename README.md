@@ -4,44 +4,54 @@ A replica of the WMATA Metrorail platform arrival sign, driven by the live
 [WMATA API](https://developer.wmata.com/). Pure static HTML, CSS and JavaScript,
 so it runs straight from GitHub Pages with no backend.
 
-```
-LN  CAR  DESTINATION        MIN
-GR   8   Greenbelt            5
-GR   6   Greenbelt           13
-```
+Live: https://yanjz124.github.io/metro-board/
+
+The window is the sign. There is no bezel, no caption and no status text on the
+board; everything else lives in the settings panel. Put it full screen on a 16:9
+monitor and it is laid out like the real screen: header bar at the top, five rows,
+a row's worth of margin at the bottom.
 
 Two looks are included:
 
 - **LCD** replicates the current full-colour screens: blue header bar, coloured line
-  bullets, green digit for 8-car trains, white Helvetica-style text.
+  bullets (the Red Line as a single `R`, the others as `GR`, `YL`, `OR`, `BL`, `SV`),
+  green digit for 8-car trains, white Helvetica text on dark navy. Colours were
+  sampled from photographs of the real screens.
 - **LED** replicates the classic three-row dot-matrix signs: red `LN CAR DEST MIN`
   header, amber rows, eight-character destinations such as `NewCrltn` and
   `SilvrSpg`, drawn dot by dot on a canvas with a 5x7 matrix font.
 
 ## Use it
 
-Open the page, press **S** (or click the gear in the top-right corner) and pick a
-station and display. The choice is saved in the browser and in the URL, so you can
-bookmark a station directly:
+Press **S** (or move the mouse and click the gear) to open settings: station,
+one platform or both, look, rows and your API key. **F** toggles fullscreen. The
+cursor and gear hide after three seconds of no mouse movement.
+
+Settings are saved in the browser and mirrored in the URL, so a station can be
+bookmarked directly:
 
 ```
-?station=A01                Metro Center, both platforms, LCD
-?station=B10&group=1        Wheaton, platform 1 only
-?station=E05&rows=8         Georgia Ave-Petworth, 8 rows per board
+?station=A01                Metro Center, both platforms stacked
+?station=B10&group=1        Wheaton, platform 1 only, fills the screen
 ?station=C01&theme=led      Metro Center lower level, classic LED sign
+?station=E05&rows=8         Georgia Ave-Petworth, 8 rows per board
 ```
-
-Press **F** for fullscreen. Stations with two platforms, such as Metro Center or
-L'Enfant Plaza, show both platform boards stacked.
 
 ## API key
 
 By default the page uses the shared demo key that WMATA publishes on its developer
-portal. That key is shared with everyone and is rate limited, so the board can
-occasionally stall for a refresh cycle. For a reliable board, get a free key at
-[developer.wmata.com](https://developer.wmata.com/) and paste it into the settings
-panel. It is stored only in your browser's localStorage and sent only to
-`api.wmata.com`.
+portal. It is shared with everyone and rate limited, so the board can occasionally
+miss a refresh (the panel shows the error; the board keeps the last data). For a
+reliable board, get a free key at [developer.wmata.com](https://developer.wmata.com/)
+and paste it into the settings panel. It is stored only in your browser's
+localStorage and sent only to `api.wmata.com`.
+
+## Physical LED board
+
+Every refresh also produces a frame for a hardware sign: the classic three-row dot
+grid (117 x 38 dots, four-colour palette) plus the text rows. It can go out over a
+WebSocket as JSON or over Web Serial as a small binary packet, or be read in-page
+with `MetroBoard.onFrame(fn)`. See [HARDWARE.md](HARDWARE.md).
 
 ## What is and is not replicated
 
@@ -51,17 +61,21 @@ panel. It is stored only in your browser's localStorage and sent only to
 - The API spells the same terminal several ways (`Shady Grove`, `Shady Grv`,
   `SHADY GROVE`), so destinations are normalised to the spelling the signs use.
 - The crowding icons on the newer LCD signs are not available from the public API,
-  so they are omitted. The LED look never had them, which is one reason it exists.
+  so they are omitted. The LED look never had them.
+- The typeface on the real screens is Helvetica Bold, WMATA's standard signage
+  face. The page asks for Helvetica Neue, then Helvetica, then Arial, so on Windows
+  you get Arial Bold, which differs in small details (the leg of the R, the 1).
 
 ## Files
 
 | File          | Purpose                                                   |
 | ------------- | --------------------------------------------------------- |
 | `index.html`  | Page shell and settings panel                             |
-| `style.css`   | Sign styling, WMATA line colours, responsive font sizing  |
-| `app.js`      | Fetch, render, settings and keyboard handling             |
-| `led.js`      | Canvas renderer for the classic LED sign                  |
-| `ledfont.js`  | 5x7 dot-matrix font used by the LED renderer              |
+| `style.css`   | Sign geometry and colours                                 |
+| `app.js`      | Fetch, render, settings, keyboard, frame publishing       |
+| `led.js`      | Dot-grid layout and canvas renderer for the LED look      |
+| `ledfont.js`  | 5x7 dot-matrix font                                       |
+| `hardware.js` | WebSocket / Web Serial / in-page frame output             |
 | `stations.js` | Station list from the Rail Station Information API, with paired platforms merged |
 
 To regenerate `stations.js` after WMATA adds a station, fetch

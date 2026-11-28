@@ -1,6 +1,7 @@
-/* Canvas renderer for the classic WMATA LED sign.
+/* Canvas renderer for the classic WMATA LED sign, and the dot-grid layout that the
+   hardware output reuses.
    Layout (in character cells, 19 wide):
-     col 0-1  LN       col 3-5  CAR (digit under the A)
+     col 0-1  LN       col 4    CAR (digit under the A of CAR)
      col 7-14 DEST     col 16-18 MIN, right aligned
    Header is red, rows are amber, as on the original three-row signs. */
 
@@ -11,7 +12,7 @@ const LED = (function () {
   const CELL_H = 9;      // 7 dots + 2 gap
   const COLS = 19;
   const MIN_COL = 16;
-  const MARGIN = 3;      // dots of margin around the text block
+  const MARGIN = 2;      // dots of margin around the text block
 
   const COLORS = {
     red:   { lit: "#ff3b1f", glow: "rgba(255, 59, 31, 0.55)" },
@@ -20,7 +21,6 @@ const LED = (function () {
     off:   { lit: "#1c1410", glow: null },
   };
 
-  // Layout helpers
   function gridSize(rowCount) {
     return {
       w: COLS * CELL_W - 1 + MARGIN * 2,
@@ -42,7 +42,8 @@ const LED = (function () {
 
   function padLeft(s, n) { s = String(s); return s.length >= n ? s.slice(-n) : " ".repeat(n - s.length) + s; }
 
-  /* lines: array of { ln, car, dest, min } already abbreviated to fit. */
+  /* lines: array of { ln, car, dest, min } already abbreviated to fit.
+     Returns { grid, w, h } where grid[y][x] is "red" | "amber" | "green" | null. */
   function layout(lines, rowCount) {
     const { w, h } = gridSize(rowCount);
     const grid = Array.from({ length: h }, () => new Array(w).fill(null));
@@ -59,9 +60,8 @@ const LED = (function () {
     return { grid, w, h };
   }
 
-  /* Draw into a canvas that fills `cssW` x `cssH` CSS pixels, keeping dots square. */
-  function draw(canvas, lines, rowCount, cssW, cssH) {
-    const { grid, w, h } = layout(lines, rowCount);
+  /* Draw a grid into a canvas as large as fits in cssW x cssH, dots kept square. */
+  function draw(canvas, grid, w, h, cssW, cssH) {
     const dpr = window.devicePixelRatio || 1;
     const pitch = Math.max(2, Math.floor(Math.min(cssW / w, cssH / h) * dpr)) / dpr; // CSS px per dot
     const drawW = Math.round(pitch * w), drawH = Math.round(pitch * h);
@@ -73,17 +73,15 @@ const LED = (function () {
 
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#050302";
+    ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, drawW, drawH);
 
     const r = pitch * 0.40;
     const glowR = pitch * 0.9;
-    // unlit dots first
     ctx.fillStyle = COLORS.off.lit;
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++)
         if (!grid[y][x]) dot(ctx, x, y, pitch, r * 0.85);
-    // glow pass
     if (pitch >= 4) {
       for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
@@ -97,7 +95,6 @@ const LED = (function () {
           ctx.fillRect(cx - glowR, cy - glowR, glowR * 2, glowR * 2);
         }
     }
-    // lit dots
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
         const c = grid[y][x];
@@ -114,5 +111,5 @@ const LED = (function () {
     ctx.fill();
   }
 
-  return { draw, gridSize, COLS };
+  return { layout, draw, gridSize, COLS };
 })();
