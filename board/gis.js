@@ -21,6 +21,8 @@ const Gis = (() => {
   let failures = 0;
   let statusCb = () => {};
   let last = [];
+  let busy = false;             // a poll is in flight (visibilitychange must not start a second one)
+  let lastKey = "";             // what the board was last told, minus fields that change every poll
 
   // JSONP: one global callback per request, torn down afterwards.
   function jsonp(url) {
@@ -81,9 +83,10 @@ const Gis = (() => {
   }
 
   async function tick() {
-    if (!current) return;
+    if (!current || busy) return;
     const { station, letters, onUpdate } = current;
     if (document.hidden) { schedule(); return; }
+    busy = true;
     try {
       const data = await jsonp(queryUrl(station));
       if (!current || current.station !== station) return;
@@ -92,10 +95,10 @@ const Gis = (() => {
       for (const f of data.features || []) {
         const a = f.attributes;
         const at = parseDesc(a.DESCRIPTION);
-        // A train is "at this platform" when the feed names a track and the track's
-        // line letter matches one of the station's codes (Farragut North is on A
-        // tracks, Farragut West 300 m away on C tracks).
-        if (!at || !a.TRACKNAME || !letters.has(a.TRACKNAME[0])) continue;
+        // A train is "at this platform" when the feed names a main track ("B2", not a
+        // crossover code like "CO_D-8") whose line letter matches one of the station's
+        // codes (Farragut North is on A tracks, Farragut West 300 m away on C tracks).
+        if (!at || !/^[A-N]\d$/.test(a.TRACKNAME || "") || !letters.has(a.TRACKNAME[0])) continue;
         trains.push({
           id: a.ITT,
           cars: a.CARNO,
@@ -112,14 +115,18 @@ const Gis = (() => {
         });
       }
       failures = 0;
-      const changed = JSON.stringify(trains) !== JSON.stringify(last);
+      // Timestamps and coordinates move every poll; only tell the board when
+      // something it displays (train, line, cars, destination, track, doors) changed.
+      const key = JSON.stringify(trains.map((t) => [t.id, t.line, t.cars, t.dest, t.destName, t.track, t.doors, t.manual, t.motion]));
       last = trains;
       statusCb(describe(trains), false);
-      if (changed) onUpdate(trains);
+      if (key !== lastKey) { lastKey = key; onUpdate(trains); }
     } catch (e) {
       failures++;
-      if (last.length) { last = []; onUpdate([]); }
+      if (last.length) { last = []; lastKey = ""; onUpdate([]); }
       statusCb("live feed: " + e.message + (failures >= 3 ? "  ·  retrying every minute" : ""), true);
+    } finally {
+      busy = false;
     }
     schedule();
   }
@@ -155,13 +162,14 @@ const Gis = (() => {
     timer = null;
     current = null;
     last = [];
+    lastKey = "";
     statusCb("live feed: off", false);
   }
 
   function onStatus(fn) { statusCb = fn; }
 
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && current) { clearTimeout(timer); tick(); }
+    if (!document.hidden && current && !busy) { clearTimeout(timer); tick(); }
   });
 
   return { start, stop, onStatus, parseDesc, get trains() { return last; }, get active() { return !!current; } };

@@ -55,9 +55,11 @@ reads `<station>- Track N;` followed by one of:
 
 So the feed tells you a train is at a specific platform with its doors open,
 which the official API never does. Each train's `DATE_TIME` advances every 2-5 s
-whether it is moving or standing, so speed can be derived from consecutive fixes. Four pulls 15 s apart showed timestamps
-advancing every 1–2 s and a train at Farragut West going from `motion` to
-`Doors open right` between pulls.
+whether it is moving or standing, so speed can be derived from consecutive fixes.
+Four pulls 15 s apart showed a train at Farragut West going from `motion` to
+`Doors open right` between pulls. Station names in `DESCRIPTION` are the GIS
+spellings (`Fort Totten Upper`, `Georgia Avenue`, `Franconia-Springfield`), so
+split on the `- Track` separator, not the first dash.
 
 Queries that work:
 
@@ -89,7 +91,7 @@ The board does exactly this (`gis.js`): every 4 s it asks for trains within 300 
 of the selected station, keeps those whose `TRACKNAME` letter matches one of the
 station's codes, and promotes the matching prediction row to `BRD` when the doors
 are open or `ARR` when the train is in motion and due. Matching is by destination
-name (`DEST_STATION` against the prediction's `Destination`, both normalised),
+name (`DEST_STATION` against the prediction's `Destination`, both normalized),
 because the prediction API's `DestinationCode` is null about half the time. After
 three failures it backs off to one try a minute, so a dead server costs nothing.
 A Cloudflare Worker would still be the cleaner option for caching or to hide the

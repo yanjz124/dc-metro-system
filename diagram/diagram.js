@@ -1,8 +1,8 @@
 /* Track diagram: a control-room style schematic of Metrorail built from the official
    StandardRoutes (ordered track circuits per line and track) and TrackCircuits (the
-   neighbour graph), lit by TrainPositions every 10 s, with door state joined from
-   WMATA's GIS train layer every 4 s. Everything is drawn once as SVG; only the
-   occupancy and train markers change on each poll. */
+   neighbor graph), lit by TrainPositions every 10 s, with door state joined from
+   WMATA's GIS train layer every 4 s. Everything is drawn once as SVG; on each poll
+   only the circuits whose occupancy changed and the train markers are touched. */
 
 (function () {
   "use strict";
@@ -17,7 +17,7 @@
 
   let cellW = 5;                      // px per circuit on track 1
   let view = /^(RD|OR|SV|BL|YL|GR)$/.test(params.get("line")) ? params.get("line") : "all";
-  // ?station=B01 (from the stations page): show its line(s), centre it, flash it.
+  // ?station=B01 (from the stations page): show its line(s), center it, flash it.
   const focusStation = Metro.station(params.get("station") || "");
   if (focusStation && !params.has("line")) view = focusStation.l.length === 1 ? focusStation.l[0] : "all";
 
@@ -30,8 +30,10 @@
   let gisById = new Map();            // GIS trains by ITT
   let selected = null;                // {type:"circuit", id} | {type:"train", id}
   let rects = new Map();              // circuit id -> [rect elements]
+  let occupied = new Map();           // circuit id -> fill color currently applied
+  let lastSig = "";                   // signature of the last marker render (skip no-op redraws)
   let trainLayer, staticLayer, svg;
-  let posTimer = null, posDelay = POS_MS, lastPosOk = null, posErr = "";
+  let posTimer = null, posDelay = POS_MS, lastPosOk = null, posErr = "", posInflight = false, posRerun = false;
 
   function buildModel(routes, circuits) {
     for (const c of circuits) C.set(c[0], c);
@@ -69,7 +71,7 @@
         if (o.line === line && (o.i < 12 || o.i > len - 13)) info.kind = "yard";
       }
     }
-    // Switch stubs: a neighbour that is not the previous/next circuit of this route.
+    // Switch stubs: a neighbor that is not the previous/next circuit of this route.
     for (const line of LINE_ORDER) {
       const L = lines[line];
       for (const track of [1, 2]) {
@@ -113,6 +115,10 @@
       }
       const [an, xan] = anchors[anchors.length - 1];
       for (let j = an; j < x2.length; j++) x2[j] = xan + (j - an) * cellW;
+      // Track 2 can have more circuits before the first station than track 1; keep it
+      // clear of the line label on the left by shifting both tracks together.
+      const shift = LEFT - Math.min(x1[0], x2[0]);
+      if (shift > 0) { for (let i = 0; i < x1.length; i++) x1[i] += shift; for (let j = 0; j < x2.length; j++) x2[j] += shift; }
     }
     // Pair track-1 and track-2 switch stubs that sit at the same x into crossovers.
     const stubs = L.switches.filter((s) => s.kind === "sw");
@@ -181,6 +187,8 @@
     svg = $("svg");
     svg.innerHTML = "";
     rects = new Map();
+    occupied = new Map();
+    lastSig = "";
     G = geom();
     staticLayer = el("g", { id: "static" }, svg);
     trainLayer = el("g", { id: "trains" }, svg);
@@ -239,7 +247,7 @@
           text(x0 + dir * 9, up ? yB - 2 : yB + 8, s.label, "sw-lbl", g, { "text-anchor": dir > 0 ? "start" : "end", fill: s.kind === "junc" ? "#ff7ab8" : "#ffd100" });
       }
       // stations: ticks with a wide invisible hit area (hover shows the name even when
-      // the label is hidden), labels staggered where neighbours are too close.
+      // the label is hidden), labels staggered where neighbors are too close.
       let prevX = -Infinity, stagger = 0;
       L.stations.forEach((s, k) => {
         const x = x1[s.i1] + cellW / 2;
@@ -264,6 +272,7 @@
     svg.setAttribute("height", y + 20);
     svg.setAttribute("viewBox", "0 0 " + (width + 40) + " " + (y + 20));
     $("scroller").classList.toggle("wide", width + 40 > $("scroller").clientWidth);
+    if (selected && selected.type === "circuit") for (const r of rects.get(selected.id) || []) r.classList.add("sel");
     renderTrains();
   }
 
@@ -284,16 +293,30 @@
   }
 
   function renderTrains() {
-    trainLayer.innerHTML = "";
-    for (const [id, rs] of rects) for (const r of rs) { r.classList.remove("occ"); r.style.fill = ""; }
+    // Only touch what changed: a 4 s GIS poll with the same door states is a no-op,
+    // and a positions poll re-fills only the circuits whose occupancy changed instead
+    // of resetting all ~4,500 rects.
+    const sig = positions.map((t) => t.TrainId + ":" + t.CircuitId + ":" + t.DirectionNum + ":" + t.CarCount + ":" + t.ServiceType + ":" + trainLine(t) + ":" + destShort(t) + ":" + (((gisById.get(t.TrainId) || {}).at || {}).doors || "")).join("|") +
+      "#" + (selected ? selected.type + selected.id : "");
+    if (sig === lastSig) return;
+    lastSig = sig;
+    const next = new Map();
     const off = [];
     for (const t of positions) {
+      if (!onRoute.has(t.CircuitId)) { off.push(t); continue; }
+      if (!next.has(t.CircuitId)) next.set(t.CircuitId, trainColor(t));
+    }
+    for (const [id] of occupied) if (!next.has(id)) for (const r of rects.get(id) || []) { r.classList.remove("occ"); r.style.fill = ""; }
+    for (const [id, col] of next) if (occupied.get(id) !== col) for (const r of rects.get(id) || []) { r.classList.add("occ"); r.style.fill = col; }
+    occupied = next;
+
+    trainLayer.innerHTML = "";
+    const lanes = new Map();            // "line:track" -> right edge of the last marker per level
+    for (const t of positions) {
       const occ = onRoute.get(t.CircuitId);
+      if (!occ) continue;
       const g = gisById.get(t.TrainId);
       const cars = t.CarCount || (g && g.cars) || "";
-      if (!occ) { off.push(t); continue; }
-      const rs = rects.get(t.CircuitId) || [];
-      for (const r of rs) { r.classList.add("occ"); r.style.fill = trainColor(t); }
       // one marker per line row that contains the circuit (only rows currently drawn)
       const rows = new Set(occ.map((o) => o.line + ":" + o.track + ":" + o.i));
       for (const key of rows) {
@@ -306,13 +329,20 @@
         const label = cars + (t.DirectionNum === 1 ? " ▶ " : " ◀ ") + destShort(t);
         const fs = G.mh * 0.72;
         const w = Math.max(34, label.length * fs * 0.62 + 8);
-        const yy = up ? L.y1 - G.mh - 4 : L.y2 + G.th + 4;
+        // Bunched trains: stack markers on up to three levels instead of overlapping.
+        const laneKey = line + ":" + track;
+        const lane = lanes.get(laneKey) || [];
+        const left = x - w / 2 + cellW / 2, right = left + w;
+        let level = 0;
+        while (level < 2 && lane[level] != null && left < lane[level]) level++;
+        lane[level] = right; lanes.set(laneKey, lane);
+        const yy = up ? L.y1 - G.mh - 4 - level * (G.mh + 2) : L.y2 + G.th + 4 + level * (G.mh + 2);
         const gg = el("g", { class: "train" + (trainLine(t) === "YL" || trainLine(t) === "SV" ? " dark" : "") + (selected && selected.type === "train" && selected.id === t.TrainId ? " sel" : ""), "data-train": t.TrainId }, trainLayer);
-        el("rect", { x: x - w / 2 + cellW / 2, y: yy, width: w, height: G.mh, fill: trainColor(t) }, gg);
+        el("rect", { x: left, y: yy, width: w, height: G.mh, fill: trainColor(t) }, gg);
         const tx = text(x + cellW / 2, yy + G.mh * 0.74, label, "", gg, { "text-anchor": "middle" });
         tx.style.fontSize = fs + "px";
-        if (g && g.at && g.at.doors) el("circle", { cx: x - w / 2 + cellW / 2 - 4, cy: yy + G.mh / 2, r: 3, fill: "#2ee57a" }, gg);
-        if (t.ServiceType !== "Normal") el("circle", { cx: x + w / 2 + cellW / 2 + 4, cy: yy + G.mh / 2, r: 3, fill: "#ff3b1f" }, gg);
+        if (g && g.at && g.at.doors) el("circle", { cx: left - 4, cy: yy + G.mh / 2, r: 3, fill: "#2ee57a" }, gg);
+        if (t.ServiceType !== "Normal") el("circle", { cx: right + 4, cy: yy + G.mh / 2, r: 3, fill: "#ff3b1f" }, gg);
       }
     }
     renderOff(off);
@@ -354,8 +384,13 @@
         "<b>" + Metro.esc(t.TrainId) + "</b> · " + (t.CarCount || "?") + " cars · " + Metro.esc(t.ServiceType) +
         (t.LineCode ? " · " + Metro.lineBadge(t.LineCode) : "") + "<br><span class=\"muted\">circuit " + t.CircuitId + (near ? " → " + Metro.esc(nearStationText(near.on)) : " (unconnected)") + "</span></div>";
     }).join("");
-    box.querySelectorAll(".train").forEach((d) => d.addEventListener("click", () => { selected = { type: "train", id: d.dataset.train }; renderTrains(); }));
   }
+  $("offlist").addEventListener("click", (e) => {
+    const d = e.target.closest ? e.target.closest(".train") : null;
+    if (!d) return;
+    selected = { type: "train", id: d.dataset.train };
+    renderTrains();
+  });
 
   // ---------- details ----------
   function circuitRow(id) {
@@ -416,8 +451,9 @@
       }
       if (!html) { tip.hidden = true; return; }
       tip.innerHTML = html; tip.hidden = false;
-      tip.style.left = Math.min(e.clientX + 14, window.innerWidth - 330) + "px";
-      tip.style.top = (e.clientY + 14) + "px";
+      const tw = tip.offsetWidth || 320, th = tip.offsetHeight || 60;
+      tip.style.left = Math.max(4, Math.min(e.clientX + 14, window.innerWidth - tw - 8)) + "px";
+      tip.style.top = Math.max(4, (e.clientY + 14 + th > window.innerHeight ? e.clientY - th - 10 : e.clientY + 14)) + "px";
     });
     svg.addEventListener("mouseleave", () => { tip.hidden = true; });
     svg.addEventListener("click", (e) => {
@@ -429,22 +465,20 @@
       else { selected = { type: "circuit", id: +r.dataset.c }; for (const x of rects.get(+r.dataset.c) || []) x.classList.add("sel"); }
       renderTrains();
     });
-    $("scroller").addEventListener("wheel", (e) => {
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      zoom(e.deltaY < 0 ? 1.25 : 0.8);
-    }, { passive: false });
     $("lineSel").addEventListener("change", (e) => { view = e.target.value; const q = new URLSearchParams(location.search); if (view === "all") q.delete("line"); else q.set("line", view); history.replaceState(null, "", "?" + q.toString()); initialZoom(); });
     $("zin").addEventListener("click", () => zoom(1.25));
     $("zout").addEventListener("click", () => zoom(0.8));
     $("zfit").addEventListener("click", fit);
     window.addEventListener("resize", () => { if (fitted === "fit") fit(); else if (fitted === "initial") initialZoom(); });
-    // Plain wheel scrolls sideways when the diagram is wider than the view; drag pans.
+    // Wheel: ctrl (or a pinch, which browsers report as ctrl+wheel) zooms; a plain
+    // vertical wheel scrolls sideways when the diagram is wider than the view;
+    // trackpad horizontal deltas are left to the browser.
     const sc = $("scroller");
     sc.addEventListener("wheel", (e) => {
-      if (e.ctrlKey || e.deltaX || sc.scrollWidth <= sc.clientWidth) return;
+      if (e.ctrlKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : 0.8); return; }
+      if (e.deltaX || sc.scrollWidth <= sc.clientWidth) return;
       e.preventDefault();
-      sc.scrollLeft += e.deltaY;
+      sc.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * sc.clientWidth : e.deltaY;
     }, { passive: false });
     let drag = null;
     sc.addEventListener("mousedown", (e) => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, sl: sc.scrollLeft, st: sc.scrollTop, moved: false }; });
@@ -455,6 +489,11 @@
       if (drag.moved) { sc.scrollLeft = drag.sl - dx; sc.scrollTop = drag.st - dy; }
     });
     window.addEventListener("mouseup", () => { if (drag && drag.moved) suppressClick = true; drag = null; sc.classList.remove("dragging"); });
+    document.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+      if (e.key === "Escape" && selected) { selected = null; svg.querySelectorAll(".trk.sel").forEach((x) => x.classList.remove("sel")); $("detailBody").className = "muted"; $("detailBody").textContent = "Click a circuit or a train."; renderTrains(); }
+      if (e.key === "f" || e.key === "F") { e.preventDefault(); if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+    });
   }
   let fitted = "initial", suppressClick = false;
   function zoom(f) { fitted = false; cellW = Math.min(16, Math.max(1.2, cellW * f)); draw(); }
@@ -484,17 +523,23 @@
   // ---------- feeds ----------
   async function pollPositions() {
     clearTimeout(posTimer);
+    if (posInflight) { posRerun = true; return; }      // a visibility change or key change while fetching: go again right after
     if (document.hidden) { posTimer = setTimeout(pollPositions, POS_MS); return; }
+    posInflight = true;
     try {
       const d = await Metro.api("TrainPositions/TrainPositions?contentType=json");
       positions = d.TrainPositions || [];
       lastPosOk = new Date(); posErr = ""; posDelay = POS_MS;
       renderTrains();
     } catch (e) {
-      posErr = e.message; posDelay = Math.min(60000, posDelay * 2);
+      // The shared demo key answers 429 under load; back off, but not so far that the
+      // diagram goes stale for a minute. Whatever was drawn stays on screen.
+      posErr = e.message; posDelay = Math.min(30000, posDelay * 2);
     }
+    posInflight = false;
     updateStatus();
-    posTimer = setTimeout(pollPositions, posDelay);
+    posTimer = setTimeout(pollPositions, posRerun ? 0 : posDelay);
+    posRerun = false;
   }
   let gisErr = "";
   async function pollGis() {
@@ -508,15 +553,20 @@
     } catch (e) { gisErr = e.message; }
     updateStatus();
   }
+  let incOk = 0;
   async function pollIncidents() {
     const box = $("incidents");
     try {
       const d = await Metro.api("Incidents.svc/json/Incidents");
       const inc = d.Incidents || [];
+      incOk = Date.now();
       if (!inc.length) { box.hidden = true; return; }
       box.innerHTML = inc.map((i) => '<div class="inc">' + (i.LinesAffected || "").split(";").filter(Boolean).map((l) => Metro.lineBadge(l.trim())).join(" ") + " <b>" + Metro.esc(i.IncidentType) + "</b>" + Metro.esc(i.Description) + "</div>").join("");
       box.hidden = false;
-    } catch (_) { /* keep whatever is shown */ }
+    } catch (_) {
+      // keep the banner through a throttled poll, but not for ever
+      if (Date.now() - incOk > 15 * 60000) box.hidden = true;
+    }
   }
   function updateStatus() {
     const n = positions.length, onMain = positions.filter((t) => onRoute.has(t.CircuitId)).length;

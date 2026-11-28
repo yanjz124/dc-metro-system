@@ -10,10 +10,13 @@
   const NEAR_MS = 10000;      // live bus positions
   const NEAR_M = 1200;
   const MAX_STOPS = 16;       // a station with more bays than this gets the first 16, sorted
+  const STALE_MS = 90000;     // a bay whose last good fetch is older than this says so
+  const DEFAULT_STATION = "C07";   // Pentagon has the most bays
 
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  let stationCode = params.get("station") || localStorage.getItem("busStation") || "C07"; // Pentagon has the most bays
+  let stationCode = params.get("station") || localStorage.getItem("busStation") || DEFAULT_STATION;
+  if (!Metro.station(stationCode)) stationCode = DEFAULT_STATION;   // a stale or mistyped code must not blank the page
 
   Metro.topbar("Bus bays", '<select id="stationSel" title="Station"></select>');
   const sel = $("stationSel");
@@ -21,29 +24,43 @@
   sel.addEventListener("change", () => { setStation(sel.value); });
 
   let stopsByStation = null;   // station c[0] -> [stop]
-  let preds = {};              // stopId -> { data | error, at }
+  let preds = {};              // stopId -> { data | error, at (last attempt), okAt (last success) }
   let predPoll = null, nearPoll = null;
   let routeNames = {};
+  let sweep = 0;               // bumps on every station change so an in-flight sweep stops
+  let nearLast = null;         // { html, at } of the last successful live-bus render
 
   function setStation(code) {
-    const st = Metro.station(code);
-    if (!st) return;
+    const st = Metro.station(code) || Metro.station(DEFAULT_STATION);
     stationCode = st.c[0];
+    sel.value = stationCode;
     localStorage.setItem("busStation", stationCode);
     const q = new URLSearchParams(location.search); q.set("station", stationCode);
     history.replaceState(null, "", "?" + q.toString());
     document.title = st.n + " bus bays · DC Metro System";
     preds = {};
+    nearLast = null;
+    sweep++;
     renderBays();
+    $("near").innerHTML = '<div class="muted">Loading live buses…</div>';
+    $("nearNote").textContent = "";
     if (predPoll) predPoll.stop();
     if (nearPoll) nearPoll.stop();
     predPoll = Metro.poll(fetchPredictions, PRED_MS);
     nearPoll = Metro.poll(fetchNear, NEAR_MS);
   }
 
-  // Natural sort for bay names: "Bay A", "Bay B", "Bay U2", "Bay U13".
+  // Bay names in the stop data are inconsistent (" Bus Bay E", "BUS BAY 101 (LOWER LEVEL)",
+  // "Bay U13"). Show them one way and sort them naturally: Bay A, Bay B, Bay U2, Bay U13.
+  function bayName(b, id) {
+    let s = String(b || "").trim();
+    if (!s) return "Stop " + id;
+    s = s.replace(/^bus\s+bay\s+/i, "Bay ").replace(/^bay\s+/i, "Bay ");
+    s = s.replace(/^Bay (\w{1,3})/, (m, t) => "Bay " + t.toUpperCase());   // "bay b" -> "Bay B"
+    return s.replace(/\(([^)]*)\)/g, (m, inner) => "(" + inner.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) + ")");
+  }
   function bayKey(b) {
-    return String(b || "").replace(/\d+/g, (n) => n.padStart(4, "0")).toUpperCase();
+    return bayName(b, "").replace(/\d+/g, (n) => n.padStart(4, "0")).toUpperCase();
   }
   function stops() { return (stopsByStation && stopsByStation[stationCode]) || []; }
 
@@ -72,24 +89,35 @@
   }
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const throttled = (msg) => /429|rate limit|too many/i.test(msg || "");
 
+  // One call per bay, spaced out for the shared key. A sweep belongs to the station it
+  // started for: a station change or a hidden tab ends it early, and Metro.poll never
+  // starts a second sweep while one is running.
   async function fetchPredictions() {
+    const mine = sweep;
     const list = stops().slice(0, MAX_STOPS);
     if (!list.length) return;
+    const st = Metro.station(stationCode);
+    Metro.status(st.n + " · polling " + list.length + " stops…");
     let ok = 0, err = null;
-    for (const s of list) {
+    for (let i = 0; i < list.length; i++) {
+      if (mine !== sweep || document.hidden) return;
+      const s = list[i];
       let d = null, e = null;
       for (let attempt = 0; attempt < 3 && !d; attempt++) {
         try { d = await Metro.api("NextBusService.svc/json/jPredictions?StopID=" + s.id); }
-        catch (x) { e = x; if (!/rate limit/i.test(x.message)) break; await sleep(1500 * (attempt + 1)); }
+        catch (x) { e = x; if (!throttled(x.message)) break; await sleep(1500 * (attempt + 1)); }
+        if (mine !== sweep) return;
       }
-      if (d) { preds[s.id] = { data: d, at: Date.now() }; ok++; }
-      else { preds[s.id] = Object.assign(preds[s.id] || {}, { error: e ? e.message : "no data", at: Date.now() }); err = e ? e.message : "no data"; }
-      renderBays();
-      await sleep(CALL_GAP_MS);
+      const now = Date.now();
+      if (d) { preds[s.id] = { data: d, at: now, okAt: now }; ok++; }
+      else { preds[s.id] = Object.assign(preds[s.id] || {}, { error: e ? e.message : "no data", at: now }); err = e ? e.message : "no data"; }
+      renderBay(s);
+      if (i < list.length - 1) await sleep(CALL_GAP_MS);
     }
-    const st = Metro.station(stationCode);
-    if (err && /429|rate|quota|limit/i.test(err)) {
+    if (mine !== sweep) return;
+    if (err && throttled(err)) {
       Metro.status(st.n + " · " + ok + "/" + list.length + " stops · shared demo key is busy, keeping last data", true);
     } else if (err) {
       Metro.status(st.n + " · " + ok + "/" + list.length + " stops · " + err, true);
@@ -116,15 +144,30 @@
     fitDestinations();
   }
 
-  // "South to Pentagon" -> a small compass prefix and the destination, so the name dominates.
-  const DIR_GLYPH = { NORTH: "N &#9650;", SOUTH: "S &#9660;", EAST: "E &#9654;", WEST: "W &#9664;" };
-  function splitDirection(text) {
-    const m = /^(north|south|east|west)\s+(?:to|toward|towards)\s+(.+)$/i.exec(text.trim());
-    if (!m) return { dir: "", dest: text };
-    return { dir: DIR_GLYPH[m[1].toUpperCase()], dest: m[2] };
+  // Replace one bay's section after its fetch instead of rebuilding the whole list
+  // (13 rebuilds per sweep at Pentagon would reset scroll and re-measure everything).
+  function renderBay(s) {
+    const old = document.getElementById("bay-" + s.id);
+    if (!old) { renderBays(); return; }
+    const tmp = document.createElement("div");
+    tmp.innerHTML = baySection(s);
+    old.replaceWith(tmp.firstElementChild);
+    fitDestinations();
   }
 
-  // Shrink destination text to fit its cell before letting it ellipsise (same idea as the
+  // "South to Pentagon" -> a small compass prefix and the destination, so the name dominates.
+  // Also accepts "Southbound to X", "South - X", "To X" and plain text (no prefix).
+  const DIR_GLYPH = { NORTH: "N &#9650;", SOUTH: "S &#9660;", EAST: "E &#9654;", WEST: "W &#9664;" };
+  function splitDirection(text) {
+    const t = String(text || "").trim();
+    let m = /^(north|south|east|west)(?:bound)?\s*(?:-|:|to|toward|towards)?\s+(.+)$/i.exec(t);
+    if (m) return { dir: DIR_GLYPH[m[1].toUpperCase()], dest: m[2] };
+    m = /^(?:to|toward|towards)\s+(.+)$/i.exec(t);
+    if (m) return { dir: "", dest: m[1] };
+    return { dir: "", dest: t };
+  }
+
+  // Shrink destination text to fit its cell before letting it ellipsize (same idea as the
   // rail board's fit loop). A full-screen 16:9 window never needs the ellipsis.
   function fitDestinations() {
     const root = document.documentElement.style;
@@ -138,9 +181,15 @@
   let fitTimer = null;
   window.addEventListener("resize", () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitDestinations, 80); });
 
+  function ageText(ms) {
+    const s = Math.round(ms / 1000);
+    return s < 120 ? s + " s" : Math.round(s / 60) + " min";
+  }
+
   function baySection(s) {
     const p = preds[s.id];
     const stopName = p && p.data && p.data.StopName ? p.data.StopName : s.name;
+    const stale = p && p.okAt && Date.now() - p.okAt > STALE_MS ? ' · <span class="stale">' + ageText(Date.now() - p.okAt) + " old</span>" : "";
     let rows;
     if (!p) rows = '<tr><td colspan="3" class="empty">Loading…</td></tr>';
     else if (!p.data) rows = '<tr><td colspan="3" class="err">' + Metro.esc(p.error) + "</td></tr>";
@@ -153,12 +202,16 @@
           (dir ? '<span class="dir">' + dir + "</span>" : "") + Metro.esc(dest) + '</td><td class="min' + (x.Minutes <= 0 ? " now" : "") + '">' + min + "</td></tr>";
       }).join("") : '<tr><td colspan="3" class="empty">No buses predicted' + (p.error ? " · " + Metro.esc(p.error) : "") + "</td></tr>";
     }
-    return '<section class="bay"><h2>' + Metro.esc(s.bay || "Stop " + s.id) + '<span class="stop">' + Metro.esc(stopName) + " · stop " + s.id + "</span></h2>" +
+    return '<section class="bay" id="bay-' + Metro.esc(s.id) + '"><h2>' + Metro.esc(bayName(s.bay, s.id)) + '<span class="stop">' + Metro.esc(stopName) + " · stop " + Metro.esc(s.id) + stale + "</span></h2>" +
       '<table><colgroup><col class="c-route"><col><col class="c-min"></colgroup>' +
       '<thead><tr><th>Route</th><th>Destination</th><th class="min">Min</th></tr></thead><tbody>' + rows + "</tbody></table></section>";
   }
 
+  // Live buses within NEAR_M of the station from the GIS bus layer. That layer times out
+  // often; a failure keeps the last good list on screen with its age, and Metro.poll
+  // never overlaps requests (the JSONP timeout equals the poll interval).
   async function fetchNear() {
+    const mine = sweep;
     const st = Metro.station(stationCode);
     const el = $("near");
     try {
@@ -167,32 +220,43 @@
         distance: String(NEAR_M), units: "esriSRUnit_Meter",
         outFields: "VEHICLENUMBER,ROUTENAME,DIRECTIONDESCRIPTION,SPEED,HDGDEG,NEXTSTOPID,CURRENTSTOPID,LOCATIONUPDATEDTS",
       });
+      if (mine !== sweep) return;
       const stopIds = new Set(stops().map((s) => String(s.id)));
       const buses = (d.features || []).map((f) => {
         const a = f.attributes;
         return {
           id: a.VEHICLENUMBER, route: a.ROUTENAME, dir: a.DIRECTIONDESCRIPTION, speed: a.SPEED, hdg: a.HDGDEG,
           next: a.NEXTSTOPID, cur: a.CURRENTSTOPID, ts: a.LOCATIONUPDATEDTS,
-          dist: f.geometry ? Metro.distM(f.geometry.x, f.geometry.y, st.x, st.y) : null,
+          dist: f.geometry ? Metro.distM(f.geometry.x, f.geometry.y, st.x, st.y) : Infinity,
         };
-      }).sort((a, b) => (a.dist || 0) - (b.dist || 0));
+      }).sort((a, b) => a.dist - b.dist);
+      const html = !buses.length ? '<div class="muted">No buses within ' + (NEAR_M / 1000).toFixed(1) + " km right now.</div>" :
+        buses.map((b) => {
+          const here = stopIds.has(String(b.next)) || stopIds.has(String(b.cur));
+          const age = b.ts ? Math.round((Date.now() - b.ts) / 1000) : null;
+          return '<div class="bus"><span class="route">' + Metro.esc(b.route || "?") + '</span><span class="dir">' + Metro.esc(b.dir || routeNames[b.route] || "") +
+            '</span><span class="dist">' + (!Number.isFinite(b.dist) ? "" : b.dist < 1000 ? Math.round(b.dist) + " m" : (b.dist / 1000).toFixed(1) + " km") + "</span>" +
+            '<span class="sub">bus ' + Metro.esc(b.id) + " · " + (b.speed == null ? "" : Math.round(b.speed) + " mph · ") + compass(b.hdg) +
+            (here ? " · <b>next stop is a bay here</b>" : "") + (age != null && age > 120 ? " · position " + Math.round(age / 60) + " min old" : "") + "</span></div>";
+        }).join("");
+      nearLast = { html, at: Date.now() };
+      el.innerHTML = html;
       $("nearNote").textContent = "within " + (NEAR_M / 1000).toFixed(1) + " km · " + Metro.fmtTime();
-      if (!buses.length) { el.innerHTML = '<div class="muted">No buses within ' + (NEAR_M / 1000).toFixed(1) + " km right now.</div>"; return; }
-      el.innerHTML = buses.map((b) => {
-        const here = stopIds.has(String(b.next)) || stopIds.has(String(b.cur));
-        const age = b.ts ? Math.round((Date.now() - b.ts) / 1000) : null;
-        return '<div class="bus"><span class="route">' + Metro.esc(b.route || "?") + '</span><span class="dir">' + Metro.esc(b.dir || routeNames[b.route] || "") +
-          '</span><span class="dist">' + (b.dist == null ? "" : b.dist < 1000 ? Math.round(b.dist) + " m" : (b.dist / 1000).toFixed(1) + " km") + "</span>" +
-          '<span class="sub">bus ' + Metro.esc(b.id) + " · " + (b.speed == null ? "" : Math.round(b.speed) + " mph · ") + compass(b.hdg) +
-          (here ? " · <b>next stop is a bay here</b>" : "") + (age != null && age > 120 ? " · position " + Math.round(age / 60) + " min old" : "") + "</span></div>";
-      }).join("");
     } catch (e) {
-      el.innerHTML = '<div class="err">Live bus feed: ' + Metro.esc(e.message) + "</div>";
+      if (mine !== sweep) return;
+      if (nearLast) {
+        el.innerHTML = nearLast.html;
+        $("nearNote").textContent = "feed " + e.message + " · showing " + ageText(Date.now() - nearLast.at) + " old";
+      } else {
+        el.innerHTML = '<div class="err">Live bus feed: ' + Metro.esc(e.message) + "</div>";
+        $("nearNote").textContent = "";
+      }
     }
   }
   function compass(deg) {
-    if (deg == null || isNaN(deg)) return "";
-    return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+    const n = Number(deg);
+    if (deg == null || !Number.isFinite(n)) return "";
+    return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round((((n % 360) + 360) % 360) / 45) % 8];
   }
 
   // Keys: F fullscreen. Cursor hides when idle, like the rail board.
@@ -204,7 +268,9 @@
   function wake() { document.body.classList.remove("idle"); clearTimeout(idleTimer); idleTimer = setTimeout(() => document.body.classList.add("idle"), 4000); }
   ["mousemove", "mousedown", "touchstart", "keydown"].forEach((ev) => document.addEventListener(ev, wake, { passive: true }));
   wake();
-  document.addEventListener("metro:key", () => { if (predPoll) predPoll.now(); });
+  // A new key: restart both polls so a fresh sweep starts now (the running one is abandoned
+  // by the sweep token; Metro.poll's "now" would be a no-op while the old sweep is busy).
+  document.addEventListener("metro:key", () => setStation(stationCode));
 
   (async () => {
     try { await loadStops(); } catch (e) { $("bays").innerHTML = '<div class="notice err">Could not load stop data: ' + Metro.esc(e.message) + "</div>"; return; }

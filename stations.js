@@ -1,4 +1,5 @@
-// Generated from https://api.wmata.com/Rail.svc/json/jStations (paired platforms merged)
+// Generated from https://api.wmata.com/Rail.svc/json/jStations: paired platforms merged into one entry
+// (c = codes per level, cl = lines per level, l = all lines, x/y = lon/lat averaged over the levels).
 const STATIONS = [{"n":"Addison Road-Seat Pleasant","c":["G03"],"l":["BL","SV"],"y":38.88671,"x":-76.89359,"cl":[["BL","SV"]]},
 {"n":"Anacostia","c":["F06"],"l":["GR"],"y":38.86207,"x":-76.99565,"cl":[["GR"]]},
 {"n":"Archives-Navy Memorial-Penn Quarter","c":["F02"],"l":["GR","YL"],"y":38.89389,"x":-77.0219,"cl":[["GR","YL"]]},

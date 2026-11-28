@@ -1,9 +1,9 @@
 /* Metro Board. The window IS the sign: no bezel, no chrome, nothing but the display.
-   Colours sampled from photographs of the current WMATA platform screens:
+   Colors sampled from photographs of the current WMATA platform screens:
      background  dark navy  (#061a48 median of two photos)
      header bar  blue       (#3f82f2 between #2984f3 and #4782f6)
      8-car digit green      (#2ee57a between #09ca5b and #49f8b0)
-   Line colours are WMATA's published brand values. */
+   Line colors are WMATA's published brand values. */
 
 :root {
   --bg: #061a48;
@@ -44,7 +44,7 @@ body.idle { cursor: none; }
   flex-direction: column;
 }
 
-/* ---------- LCD: the current full-colour screens ---------- */
+/* ---------- LCD: the current full-color screens ---------- */
 .board.lcd {
   flex: 1 1 0;
   min-height: 0;

@@ -12,7 +12,10 @@ main.content { display: flex; overflow: hidden; }
 .sw-ico { display: inline-block; width: 14px; height: 2px; background: #cfd6e6; transform: rotate(-35deg); margin: 0 6px 3px 0; }
 .sw-ico.yard { background: #ffd100; }
 .sw-ico.junc { background: #ff7ab8; }
-.occ-ico { display: inline-block; width: 14px; height: 8px; background: #2ee57a; margin: 0 6px -1px 0; }
+.occ-ico { display: inline-block; width: 14px; height: 8px; background: linear-gradient(90deg, #BF0D3E, #ED8B00, #00B140, #009CDE); margin: 0 6px -1px 0; }
+.dot-ico { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px -1px 0; }
+.dot-ico.open { background: #2ee57a; }
+.dot-ico.nonrev { background: #ff3b1f; }
 #incidents { background: #ffd100; color: #000; padding: 6px 14px; font-size: 13px; font-weight: 700; }
 #incidents[hidden] { display: none; }
 #incidents .inc { margin: 2px 0; font-weight: 400; }

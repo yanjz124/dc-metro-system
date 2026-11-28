@@ -2,7 +2,7 @@
    Data from WMATA's GIS (data/entrances.json, data/platforms.json, data/stations-gis.json,
    data/busstops.json) joined to the station list. Platform polygons are matched by position
    (nearest station to the polygon centroid), which covers all 98 stations; eight station
-   names are spelt differently in the GIS so a name match would miss them. */
+   names are spelled differently in the GIS so a name match would miss them. */
 (function () {
   "use strict";
 
@@ -21,6 +21,14 @@
 
   let entrances, platforms, gisStations, busstops;
   const LINE_FULL = { RED: "RD", ORANGE: "OR", YELLOW: "YL", GREEN: "GR", BLUE: "BL", SILVER: "SV" };
+
+  function bayName(b, id) {
+    let t = String(b || "").trim();
+    if (!t) return "stop " + id;
+    t = t.replace(/^bus\s+bay\s+/i, "Bay ").replace(/^bay\s+/i, "Bay ");
+    return t.replace(/\(([^)]*)\)/g, (m, inner) => "(" + inner.toLowerCase().replace(/[a-z]/g, (c) => c.toUpperCase()) + ")");
+  }
+  function bayKey(b) { return bayName(b, "").replace(/\d+/g, (n) => n.padStart(4, "0")).toUpperCase(); }
 
   function centroid(rings) {
     const pts = rings.flat();
@@ -70,7 +78,7 @@
     if (!out.length) out.push('<span class="ico">' + Metro.esc(t.toLowerCase() || "entrance") + "</span>");
     return out.join("");
   }
-  function title(s) { return String(s || "").toLowerCase().replace(/(^|[\s\-\/&'(])([a-z])/g, (m, p, c) => p + c.toUpperCase()).replace(/\bNw\b/g, "NW").replace(/\bNe\b/g, "NE").replace(/\bSw\b/g, "SW").replace(/\bSe\b/g, "SE").replace(/\bDc\b/g, "DC").replace(/\bMd\b/g, "MD").replace(/\bVa\b/g, "VA"); }
+  function title(s) { return String(s || "").toLowerCase().replace(/(^|[\s\-\/&(])([a-z])/g, (m, p, c) => p + c.toUpperCase()).replace(/(^|\s)([A-Za-z])'([a-z])/g, (m, p, a, c) => p + a.toUpperCase() + "'" + c.toUpperCase()).replace(/\bNw\b/g, "NW").replace(/\bNe\b/g, "NE").replace(/\bSw\b/g, "SW").replace(/\bSe\b/g, "SE").replace(/\bDc\b/g, "DC").replace(/\bMd\b/g, "MD").replace(/\bVa\b/g, "VA"); }
 
   function renderStation(st) {
     document.title = st.n + " · Stations · DC Metro System";
@@ -79,6 +87,7 @@
     const ents = entrances.filter((e) => codes.includes(e.code)).sort((a, b) => a.name.localeCompare(b.name));
     const plats = platforms.filter((p) => p.code === st.c[0]);
     const bays = busstops.filter((b) => b.code === st.c[0]);
+    const planBays = bays.filter((b) => Metro.distM(b.x, b.y, st.x, st.y) <= 250);
     const ground = [...new Set(gis.map((g) => g.ground))].map((g) => (g || "").toLowerCase().replace(" station", "")).join(" / ");
     const addr = gis[0] ? title(gis[0].addr) : "";
     Metro.status(ents.length + " entrances · " + plats.length + " platform" + (plats.length === 1 ? "" : "s") + " · " + bays.length + " bus bays");
@@ -96,9 +105,9 @@
       '<div class="grid">' +
       '<div class="card"><h2>Plan</h2><svg id="plan" viewBox="0 0 600 420"></svg><div class="legend" id="legend"></div></div>' +
       '<div class="card"><h2>Entrances</h2>' + entranceTable(ents) +
-      (bays.length ? '<h2 style="margin-top:16px">Bus bays</h2><p class="muted" style="margin:0;font-size:14px">' + bays.map((b) => Metro.esc(b.bay || ("stop " + b.id))).sort().join(" · ") + "</p>" : "") +
+      (bays.length ? '<h2 style="margin-top:16px">Bus bays</h2><p class="muted" style="margin:0;font-size:14px">' + bays.slice().sort((a, b) => bayKey(a.bay).localeCompare(bayKey(b.bay))).map((b) => Metro.esc(bayName(b.bay, b.id))).join(" · ") + "</p>" : "") +
       "</div></div></div>";
-    drawPlan(st, plats, ents, bays);
+    drawPlan(st, plats, ents, planBays);
   }
 
   function entranceTable(ents) {
@@ -110,7 +119,7 @@
       "</tbody></table>";
   }
 
-  // Plan: platform polygons, entrances numbered, bus bays, station point. Equirectangular, metres.
+  // Plan: platform polygons, entrances numbered, bus bays, station point. Equirectangular, meters, north up.
   function drawPlan(st, plats, ents, bays) {
     const svg = $("plan");
     const pts = [];
@@ -137,7 +146,7 @@
       const col = Metro.LINES[LINE_FULL[(p.line || "").toUpperCase()]] ? Metro.LINES[LINE_FULL[p.line.toUpperCase()]].color : "#6b7aa8";
       for (const r of p.rings) out += '<polygon points="' + r.map((q) => P(q[0], q[1]).join(",")).join(" ") + '" fill="' + col + '" fill-opacity="0.55" stroke="' + col + '" stroke-width="1.5"><title>Platform · ' + Metro.esc(p.name) + " (" + Metro.esc(p.line) + ")</title></polygon>";
     }
-    for (const b of bays) { const [x, y] = P(b.x, b.y); out += '<rect x="' + (x - 5) + '" y="' + (y - 5) + '" width="10" height="10" fill="#ffd100" stroke="#061a48"><title>' + Metro.esc(b.bay || ("stop " + b.id)) + "</title></rect>"; }
+    for (const b of bays) { const [x, y] = P(b.x, b.y); out += '<rect x="' + (x - 5) + '" y="' + (y - 5) + '" width="10" height="10" fill="#ffd100" stroke="#061a48"><title>' + Metro.esc(bayName(b.bay, b.id)) + "</title></rect>"; }
     ents.forEach((e, i) => {
       const [x, y] = P(e.x, e.y);
       const elev = /ELEVATOR/.test(e.type || "");
@@ -146,9 +155,10 @@
     });
     { const [x, y] = P(st.x, st.y); out += '<circle cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="2 2"><title>Station point (WMATA API)</title></circle>'; }
     svg.innerHTML = out;
-    $("legend").innerHTML = '<i style="background:#6b7aa8"></i>platform (coloured by line) &nbsp; <i style="background:#fff"></i>entrance (numbered as in the table) &nbsp; ' +
+    $("legend").innerHTML = '<i style="background:#6b7aa8"></i>platform (colored by line) &nbsp; <i style="background:#fff"></i>entrance (numbered as in the table) &nbsp; ' +
       '<i style="background:#2a5bb8"></i>entrance with elevator &nbsp; <i style="background:#ffd100;border-radius:0"></i>bus bay' +
-      (plats.length ? "" : " &nbsp; <span class=\"err\">no platform polygon for this station</span>");
+      (plats.length ? "" : " &nbsp; <span class=\"err\">no platform polygon for this station</span>") +
+      (bays.length > planBays.length ? " &nbsp; <span class=\"muted\">" + (bays.length - planBays.length) + " bus stop" + (bays.length - planBays.length === 1 ? "" : "s") + " more than 250 m away not drawn</span>" : "");
   }
 
   (async () => {

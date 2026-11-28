@@ -10,7 +10,9 @@
    Frame (JSON):
      { v: 1, w: cols, h: rows, palette: ["off","red","amber","green"],
        pixels: "base64 of w*h bytes, one palette index per dot, row-major",
-       lines: [{ ln, car, dest, min }, ...], station, platform, ts }
+       lines: [{ ln, car, dest, min }, ...], station, platform, code, ts }
+   A frame goes out whenever the sign's content changes (new predictions every 20 s,
+   or the door cue promoting a row); identical content is not re-sent.
 
    Binary (Web Serial), little endian:
      "MB" 0x01  w(u16) h(u16)  then w*h bytes of palette indexes, row-major,
@@ -48,12 +50,18 @@ const Hardware = (function () {
     return btoa(s);
   }
 
-  /* grid: array of rows of palette names (from LED.layout); lines: text rows. */
-  function publish(grid, lines, meta) {
+  /* grid: array of rows of palette names (from LED.layout); lines: text rows.
+     Returns the frame, or null when it is identical to the last one (not re-sent). */
+  let lastSig = "";
+  function publish(grid, lines, meta, force) {
     const { w, h, bytes } = packPixels(grid);
+    const pixels = toBase64(bytes);
+    const sig = w + "x" + h + ":" + pixels + ":" + JSON.stringify(lines) + ":" + meta.station + "/" + meta.platform + "/" + meta.code;
+    if (!force && sig === lastSig) return null;
+    lastSig = sig;
     const frame = {
       v: 1, w, h, palette: PALETTE,
-      pixels: toBase64(bytes),
+      pixels,
       lines, station: meta.station, platform: meta.platform, code: meta.code, ts: Date.now(),
     };
     lastFrame = frame;
@@ -70,7 +78,8 @@ const Hardware = (function () {
 
   // ---------- sinks ----------
   function disconnect() {
-    if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+    // Detach the handlers first: a deliberate close must not report "retrying".
+    if (ws) { ws.onopen = ws.onclose = ws.onerror = null; try { ws.close(); } catch (_) {} ws = null; }
     if (serialWriter) { try { serialWriter.releaseLock(); } catch (_) {} serialWriter = null; }
     if (serialPort) { serialPort.close().catch(() => {}); serialPort = null; }
     mode = "none";
@@ -96,7 +105,7 @@ const Hardware = (function () {
       serialWriter = serialPort.writable.getWriter();
       mode = "serial";
       statusCb("hardware: serial port open");
-      if (lastFrame) publish(lastGrid, lastFrame.lines, lastFrame);
+      if (lastFrame && lastGrid) publish(lastGrid, lastFrame.lines, lastFrame, true);
     } catch (e) {
       statusCb("hardware: " + e.message);
       serialPort = null;

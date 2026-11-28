@@ -1,7 +1,7 @@
 /* Metro Board: a replica of the WMATA platform arrival sign.
    Data: https://api.wmata.com/StationPrediction.svc/json/GetPrediction/{codes}
    Everything runs in the browser; the API sends CORS headers, so no backend is needed.
-   Two looks: "lcd" (current full-colour screens) and "led" (classic red/amber dot matrix).
+   Two looks: "lcd" (current full-color screens) and "led" (classic red/amber dot matrix).
    The window is the sign: no bezel, no status text; everything else lives in the panel. */
 
 (function () {
@@ -30,22 +30,30 @@
     station: params.get("station") || stored.station || "A01",
     // Level: at the four two-level transfer stations, which level's boards to show
     // ("all" = both, stacked). A station code naming the second level implies it.
-    level: params.get("level") || stored.level || "all",
+    level: "all",
     group: pick("group", /^(all|mix|1|2)$/, "all"),   // mix = one list for both tracks, as on an island platform
     theme: pick("theme", /^(lcd|led)$/, "lcd"),
-    rows: params.has("rows") ? clampInt(params.get("rows"), 1, 12) : (stored.rows || null),
+    rows: params.has("rows") ? rowsOrNull(params.get("rows")) : rowsOrNull(stored.rows),
     key: localStorage.getItem("wmataKey") || "",
     hw: pick("hw", /^(none|ws|serial)$/, "none"),
-    hwUrl: params.get("hwUrl") || stored.hwUrl || "",
+    hwUrl: String(params.get("hwUrl") || stored.hwUrl || ""),
     live: pick("live", /^(on|off)$/, "on"),   // door-state cue from WMATA's GIS feed
   };
 
   function rows() { return settings.rows || DEFAULT_ROWS[settings.theme]; }
 
-  // ?station=C01 (Metro Center's lower level code) means that level only.
-  if (!params.has("level")) {
+  // An unknown station code (typo, a station renamed) falls back to Metro Center
+  // rather than being carried around in the URL and localStorage.
+  {
     const st = findStation(settings.station);
-    if (st.c.length > 1 && st.c.indexOf(settings.station) > 0) settings.level = settings.station;
+    if (!st.c.includes(settings.station)) settings.station = st.c[0];
+    // Level: an explicit ?level= wins; then a URL naming the second level's code
+    // (?station=C01 is Metro Center's lower level); then the saved level, but only
+    // when the URL did not name the station, so a bookmark means what it says.
+    const urlLevel = params.get("level");
+    if (urlLevel && st.c.includes(urlLevel)) settings.level = urlLevel;
+    else if (params.has("station") && st.c.indexOf(settings.station) > 0) settings.level = settings.station;
+    else if (!params.has("station") && st.c.includes(stored.level)) settings.level = stored.level;
   }
   // Codes of the levels to show for the current station.
   function levelCodes(station) {
@@ -55,6 +63,11 @@
   function clampInt(v, lo, hi) {
     const n = parseInt(v, 10);
     return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
+  }
+  // Rows setting: an integer 1-12, or null meaning the look's default.
+  function rowsOrNull(v) {
+    const n = parseInt(v, 10);
+    return Number.isFinite(n) && n >= 1 && n <= 12 ? n : null;
   }
 
   function persist() {
@@ -123,6 +136,7 @@
   $("theme").addEventListener("change", () => { $("rows").value = DEFAULT_ROWS[$("theme").value]; });
   $("hw").addEventListener("change", syncHwUrl);
   $("save").addEventListener("click", () => {
+    const stationChanged = findStation(stationSel.value) !== findStation(settings.station);
     settings.station = stationSel.value;
     settings.level = $("levelLabel").style.display === "none" ? "all" : levelSel.value;
     settings.group = $("group").value;
@@ -137,6 +151,7 @@
     persist();
     if (hwChanged || (settings.hw === "serial" && Hardware.mode !== "serial")) applyHardware(true);
     closePanel();
+    if (stationChanged) { lastTrains = []; gisTrains = []; berthed.clear(); }
     refresh(true);
   });
 
@@ -342,7 +357,7 @@
   // a train that reached BRD keeps it until it leaves the platform (an 8-car train
   // berthing often reports "motion" again as it creeps forward; the real sign does
   // not flip back to ARR for that). Predictions carry DestinationCode only about
-  // half the time, so trains are matched by destination name, normalised the same
+  // half the time, so trains are matched by destination name, normalized the same
   // way the board displays it.
   let gisTrains = [];
   const berthed = new Set();   // feed ids of trains shown as BRD, until they leave
@@ -394,11 +409,22 @@
   });
 
   // ---------- render dispatch ----------
+  // The GIS cue can call render every 4 s; rebuilding the DOM (and running the LCD
+  // fit loop, which forces layout) when nothing visible changed is wasted work, so
+  // the displayed content is keyed and identical renders are skipped.
   let lastTrains = [];
-  function render(trains) {
+  let lastRenderKey = "";
+  function renderKey(station, groups) {
+    return [settings.theme, rows(), window.innerWidth, window.innerHeight, station.c[0],
+      groups.map((g) => g.code + "/" + g.g + ":" + g.list.slice(0, rows()).map((t) => [t.Line, t.Car, destText(t), t.Min].join("|")).join(";")).join("#")].join("~");
+  }
+  function render(trains, force) {
     lastTrains = trains;
     const station = findStation(settings.station);
     const groups = splitGroups(applyLive(trains));
+    const key = renderKey(station, groups);
+    if (!force && key === lastRenderKey) return;
+    lastRenderKey = key;
     document.body.dataset.theme = settings.theme;
     if (settings.theme === "led") renderLed(groups);
     else renderLcd(groups);
@@ -415,26 +441,35 @@
     Hardware.publish(grid, lines, { station: station.n, platform: g, code });
   }
 
+  const hwStatusEl = $("hwStatus");
+  Hardware.onStatus((s) => { hwStatusEl.textContent = s; });
   function applyHardware(userGesture) {
-    if (settings.hw === "ws" && settings.hwUrl) Hardware.connectWs(settings.hwUrl);
-    else if (settings.hw === "serial" && userGesture) Hardware.connectSerial(115200);
-    else if (settings.hw === "none") Hardware.disconnect();
+    if (settings.hw === "ws") {
+      if (settings.hwUrl) Hardware.connectWs(settings.hwUrl);
+      else { Hardware.disconnect(); hwStatusEl.textContent = "hardware: enter a WebSocket URL and press Apply"; }
+    } else if (settings.hw === "serial") {
+      // Browsers only open a serial port from a click, so on page load we can only ask.
+      if (userGesture) Hardware.connectSerial(115200);
+      else hwStatusEl.textContent = "hardware: serial port not open yet; open settings and press Apply to pick it";
+    } else Hardware.disconnect();
   }
-  Hardware.onStatus((s) => { $("hwStatus").textContent = s; });
 
   let resizeTimer = null;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => render(lastTrains), 80);
+    resizeTimer = setTimeout(() => render(lastTrains, true), 80);
   });
 
   // ---------- data ----------
   let timer = null;
   let inflight = null;
 
+  // A forced refresh (Apply, tab shown again) supersedes any request in flight: the
+  // old one is aborted and, whatever it returns, it neither renders nor reschedules.
   async function refresh(force) {
     if (inflight && !force) return;
     clearTimeout(timer);
+    if (inflight) inflight.abort();
     const station = findStation(settings.station);
     syncLive(station);
     const key = settings.key || DEMO_KEY;
@@ -450,16 +485,21 @@
         throw new Error(msg);
       }
       const data = await r.json();
+      if (inflight !== ctrl) return null;
       render(data.Trains || []);
       status(station.n + "  ·  updated " + new Date().toLocaleTimeString() + (settings.key ? "" : "  ·  shared demo key"), false);
       return data.Trains || [];
     } catch (e) {
+      if (inflight !== ctrl) return null;
       status("Error: " + (e.name === "AbortError" ? "request timed out" : e.message) + "  ·  retrying in 20 s", true);
       return null;
     } finally {
       clearTimeout(t0);
-      inflight = null;
-      timer = setTimeout(refresh, REFRESH_MS);
+      if (inflight === ctrl) {
+        inflight = null;
+        clearTimeout(timer);
+        timer = setTimeout(refresh, REFRESH_MS);
+      }
     }
   }
 
@@ -478,7 +518,7 @@
   //   MetroBoard.onFrame(frame => ...)   // every refresh, the LED dot grid + text rows
   //   MetroBoard.gis.trains                 // trains the GIS feed shows at this station
   window.MetroBoard = {
-    settings, refresh, render, ledDest, destText, applyLive,
+    settings, refresh, render, ledDest, destText, applyLive, splitGroups,
     onFrame: Hardware.onFrame, hardware: Hardware, gis: Gis,
     setLive(list) { gisTrains = list; render(lastTrains); },
   };

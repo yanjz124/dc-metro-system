@@ -1,7 +1,7 @@
 /* DC Metro System: shared helpers for every page.
    - the official WMATA API (CORS, api_key header; the shared demo key by default)
    - WMATA's undocumented GIS server (no CORS, but JSONP works; see GIS-FEED.md)
-   - static reference data under /data, the station list, line colours, a top bar
+   - static reference data under /data, the station list, line colors, a top bar
    Requires stations.js (STATIONS) to be loaded first. */
 
 const Metro = (() => {
@@ -13,8 +13,8 @@ const Metro = (() => {
 
   // Where this file lives, so pages in subfolders can find /data and each other.
   const base = (() => {
-    const s = document.querySelector('script[src$="common.js"]');
-    return s ? s.src.replace(/common\.js$/, "") : "./";
+    const s = document.currentScript || document.querySelector('script[src*="common.js"]');
+    return s && s.src ? s.src.replace(/common\.js(\?.*)?(#.*)?$/, "") : "./";
   })();
 
   const LINES = {
@@ -41,24 +41,39 @@ const Metro = (() => {
     try {
       const r = await fetch(API + path, { headers: { api_key: key() }, signal: ctrl.signal, cache: "no-store" });
       if (!r.ok) {
-        let msg = r.status + " " + r.statusText;
-        try { msg = (await r.json()).message || msg; } catch (_) {}
-        throw new Error(msg);
+        // WMATA's gateway answers 429 with {"message":"Rate limit is exceeded. Try again in N seconds."}
+        // and 401 with {"message":"Access denied due to invalid subscription key..."}; use that text.
+        let msg = r.status === 429 ? "rate limit exceeded (shared demo key is busy)" : r.status + " " + r.statusText;
+        try { const body = await r.json(); if (body && body.message) msg = body.message; } catch (_) {}
+        const err = new Error(msg); err.status = r.status; throw err;
       }
-      return await r.json();
+      try { return await r.json(); }
+      catch (_) { throw new Error("unexpected response (not JSON)"); }
     } catch (e) {
       throw e.name === "AbortError" ? new Error("request timed out") : e;
     } finally { clearTimeout(t); }
   }
 
   // ---------- JSONP (for the GIS server) ----------
-  let seq = 0;
+  let seq = 0, inflight = 0;
+  const JSONP_MAX = 8;   // a hung server (the bus layer does this) must not pile up script tags
   function jsonp(url, timeoutMs = 10000) {
     return new Promise((resolve, reject) => {
+      if (inflight >= JSONP_MAX) { reject(new Error("too many pending requests")); return; }
+      inflight++;
       const name = "__jsonp" + (++seq) + "_" + Date.now().toString(36);
       const s = document.createElement("script");
       let done = false;
-      const finish = (fn, v) => { if (done) return; done = true; clearTimeout(t); delete window[name]; s.remove(); fn(v); };
+      const finish = (fn, v) => {
+        if (done) return;
+        done = true; inflight--;
+        clearTimeout(t);
+        s.remove();
+        // A reply that lands after the timeout must not throw "window[name] is not a function".
+        window[name] = () => {};
+        setTimeout(() => { delete window[name]; }, 60000);
+        fn(v);
+      };
       const t = setTimeout(() => finish(reject, new Error("timed out")), timeoutMs);
       window[name] = (data) => finish(resolve, data);
       s.onerror = () => finish(reject, new Error("script failed to load"));
@@ -67,15 +82,22 @@ const Metro = (() => {
     });
   }
 
-  // Query a GIS layer: Metro.gis("TRAIN_LOC_WMS_PUB", 0, { where: "1=1", outFields: "*" })
-  async function gis(service, layer, params = {}) {
+  // Query a GIS layer: Metro.gis("TRAIN_LOC_WMS_PUB", 0, { where: "1=1", outFields: "*" }, timeoutMs)
+  async function gis(service, layer, params = {}, timeoutMs = 10000) {
     const p = new URLSearchParams(Object.assign({ where: "1=1", outFields: "*", outSR: "4326", f: "json" }, params));
-    const data = await jsonp(GIS + service + "/MapServer/" + layer + "/query?" + p.toString());
+    // URLSearchParams writes spaces as "+", which ArcGIS accepts, but %20 is what its own
+    // clients send; use that so where clauses like "MSTN_ID IS NOT NULL" are unambiguous.
+    const data = await jsonp(GIS + service + "/MapServer/" + layer + "/query?" + p.toString().replace(/\+/g, "%20"), timeoutMs);
     if (data && data.error) throw new Error(data.error.message || "GIS error");
     return data;
   }
 
-  // Live trains from the GIS layer, normalised. See GIS-FEED.md for the raw fields.
+  // Live trains from the GIS layer, normalized. See GIS-FEED.md for the raw fields.
+  // DESCRIPTION is null between stations. At a station it reads "<station>- Track N;"
+  // followed by "motion;" (pulling in or out), "Doors open left|right|bothsides",
+  // "Doors operating manually", or nothing. Nothing means the train is within the
+  // station's limits: it may be approaching at speed, berthed with doors closed, or
+  // departing. Only an open-doors state means it is standing at the platform.
   function parseDesc(d) {
     if (!d) return null;
     const m = /Track\s*(\d)/i.exec(d);
@@ -84,7 +106,9 @@ const Metro = (() => {
     if (/doors open both/.test(lower)) doors = "both";
     else if (/doors open left/.test(lower)) doors = "left";
     else if (/doors open right/.test(lower)) doors = "right";
-    return { station: d.split("-")[0].trim(), track: m ? m[1] : null, doors, manual: /manually/.test(lower), motion: /motion/.test(lower) };
+    // Split on the "- Track" separator, not the first dash: "Franconia-Springfield- Track 2".
+    const station = (m ? d.slice(0, m.index) : d.split(";")[0]).replace(/[-\s]+$/, "").trim();
+    return { station, track: m ? m[1] : null, doors, manual: /manually/.test(lower), motion: /motion/.test(lower) };
   }
   async function gisTrains(params = {}) {
     const data = await gis("TRAIN_LOC_WMS_PUB", 0, Object.assign({ outFields: "ITT,DATE_TIME,CARNO,TRACKLINE,TRACKNAME,DEST_STATION,DESTSTATIONCODE,DESCRIPTION,DIRECTION,TRIP_DIRECTION" }, params));
@@ -92,11 +116,11 @@ const Metro = (() => {
       const a = f.attributes;
       const at = parseDesc(a.DESCRIPTION);
       return {
-        id: a.ITT, time: a.DATE_TIME, cars: a.CARNO,
+        id: a.ITT, time: a.DATE_TIME, cars: a.CARNO == null ? null : Number(a.CARNO),
         line: GIS_LINE[a.TRACKLINE] || null, lineName: a.TRACKLINE, revenue: a.TRACKLINE !== "Non-revenue",
         track: a.TRACKNAME, dest: a.DESTSTATIONCODE, destName: a.DEST_STATION,
         heading: a.DIRECTION, dir: a.TRIP_DIRECTION, desc: a.DESCRIPTION,
-        at,   // null between stations; { station, track, doors, manual, motion } at a platform
+        at,   // null between stations; { station, track, doors, manual, motion } within station limits
         lon: f.geometry ? f.geometry.x : null, lat: f.geometry ? f.geometry.y : null,
       };
     });
@@ -105,30 +129,37 @@ const Metro = (() => {
   // ---------- static data ----------
   const cache = {};
   function data(name) {
-    if (!cache[name]) cache[name] = fetch(base + "data/" + name + ".json").then((r) => { if (!r.ok) throw new Error("data/" + name + ".json " + r.status); return r.json(); });
+    if (!cache[name]) {
+      cache[name] = fetch(base + "data/" + name + ".json")
+        .then((r) => { if (!r.ok) throw new Error("data/" + name + ".json " + r.status); return r.json(); })
+        .catch((e) => { delete cache[name]; throw e; });   // a failed load is retried on the next call
+    }
     return cache[name];
   }
 
   // ---------- stations ----------
+  const stations = typeof STATIONS !== "undefined" ? STATIONS : [];
   const byCode = {};
-  for (const s of (typeof STATIONS !== "undefined" ? STATIONS : [])) for (const c of s.c) byCode[c] = s;
+  for (const s of stations) for (const c of s.c) byCode[c] = s;
   function station(code) { return byCode[code] || null; }
   function stationName(code) { const s = byCode[code]; return s ? s.n : code; }
   function nearestStation(lon, lat, maxM = 500) {
     let best = null, bd = Infinity;
-    for (const s of STATIONS) {
+    for (const s of stations) {
       const d = distM(lon, lat, s.x, s.y);
       if (d < bd) { bd = d; best = s; }
     }
     return bd <= maxM ? best : null;
   }
+  // Flat-earth distance, good to ~0.1% over the system (a degree of latitude is
+  // 111,015 m at 39 N; a degree of longitude 111,320 m times cos(lat)).
   function distM(lon1, lat1, lon2, lat2) {
     const kx = 111320 * Math.cos((lat1 + lat2) / 2 * Math.PI / 180);
-    return Math.hypot((lon1 - lon2) * kx, (lat1 - lat2) * 110540);
+    return Math.hypot((lon1 - lon2) * kx, (lat1 - lat2) * 111015);
   }
   function fillStationSelect(sel, value) {
     sel.innerHTML = "";
-    for (const s of STATIONS) {
+    for (const s of stations) {
       const o = document.createElement("option");
       o.value = s.c[0];
       o.textContent = s.n + "  (" + s.l.join("/") + ")";
@@ -138,7 +169,7 @@ const Metro = (() => {
   }
 
   // ---------- page chrome ----------
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
   function lineBadge(code) { const c = LINES[code] ? code : "NA"; return '<span class="ln ' + c + '">' + esc(LINES[code] ? code : "--") + "</span>"; }
 
   // Top bar: home link, title, a status slot, an API key button. Pages call Metro.topbar("Live map").
@@ -161,9 +192,12 @@ const Metro = (() => {
     const refresh = () => { btn.textContent = hasOwnKey() ? "key: yours" : "key: demo"; };
     refresh();
     btn.addEventListener("click", () => { dlg.querySelector("#keyInput").value = localStorage.getItem("wmataKey") || ""; dlg.hidden = false; dlg.querySelector("#keyInput").focus(); });
+    const save = () => { setKey(dlg.querySelector("#keyInput").value); dlg.hidden = true; refresh(); document.dispatchEvent(new Event("metro:key")); };
     dlg.querySelector("#keyCancel").addEventListener("click", () => { dlg.hidden = true; });
-    dlg.querySelector("#keySave").addEventListener("click", () => { setKey(dlg.querySelector("#keyInput").value); dlg.hidden = true; refresh(); document.dispatchEvent(new Event("metro:key")); });
+    dlg.querySelector("#keySave").addEventListener("click", save);
+    dlg.querySelector("#keyInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
     dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.hidden = true; });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !dlg.hidden) { dlg.hidden = true; e.stopPropagation(); } }, true);
     return h;
   }
   function status(text, isErr) {
@@ -174,25 +208,34 @@ const Metro = (() => {
   }
 
   // Poll helper: runs fn now and every ms, pauses while the tab is hidden, never overlaps.
-  function poll(fn, ms) {
-    let timer = null, busy = false, stopped = false;
+  // Errors thrown by fn are passed to onError when given, otherwise swallowed (pages
+  // report feed errors in their own status line).
+  // now() runs fn at once; if a run is in progress it queues exactly one rerun for
+  // when that run finishes (a key change mid-fetch should not wait a whole interval).
+  function poll(fn, ms, onError) {
+    let timer = null, busy = false, stopped = false, again = false;
     async function run() {
       clearTimeout(timer);
       if (stopped) return;
       if (document.hidden) { timer = setTimeout(run, ms); return; }
-      if (!busy) { busy = true; try { await fn(); } catch (_) {} finally { busy = false; } }
+      if (busy) { again = true; return; }
+      busy = true;
+      try { await fn(); } catch (e) { if (onError) onError(e); } finally { busy = false; }
+      if (stopped) return;
+      if (again) { again = false; run(); return; }
       timer = setTimeout(run, ms);
     }
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && !stopped) run(); });
+    const onVis = () => { if (!document.hidden && !stopped) run(); };
+    document.addEventListener("visibilitychange", onVis);
     run();
-    return { stop() { stopped = true; clearTimeout(timer); }, now: run };
+    return { stop() { stopped = true; again = false; clearTimeout(timer); document.removeEventListener("visibilitychange", onVis); }, now: run };
   }
 
-  // Geometry helpers for maps: equirectangular projection scaled to metres around DC.
-  const KX = 111320 * Math.cos(38.9 * Math.PI / 180), KY = 110540;
-  function toXY(lon, lat) { return [lon * KX, -lat * KY]; }   // y down, metres
+  // Geometry helpers for maps: equirectangular projection scaled to meters around DC.
+  const KX = 111320 * Math.cos(38.9 * Math.PI / 180), KY = 111015;
+  function toXY(lon, lat) { return [lon * KX, -lat * KY]; }   // y down, meters
 
-  // Web Mercator (EPSG:3857) in metres, y down, so raster tiles line up exactly.
+  // Web Mercator (EPSG:3857) in meters, y down, so raster tiles line up exactly.
   const R = 6378137;
   function toMerc(lon, lat) {
     return [R * lon * Math.PI / 180, -R * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];

@@ -9,6 +9,7 @@ main.content { display: flex; gap: 0; overflow: hidden; }
 .bay { margin: 0 0 22px; }
 .bay h2 { margin: 0; background: var(--accent); padding: 6px 14px; font-size: 20px; display: flex; align-items: baseline; gap: 14px; }
 .bay h2 .stop { font-weight: 400; font-size: 13px; opacity: .85; }
+.bay h2 .stale { color: var(--warn); }
 .bay table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: clamp(16px, 2.6vw, 34px); font-weight: 700; }
 .bay th { font-size: 12px; font-weight: 400; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; padding: 4px 14px; text-align: left; }
 .bay td { padding: 6px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }

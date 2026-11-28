@@ -8,8 +8,9 @@
 <link rel="stylesheet" href="common.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23061a48'/><circle cx='16' cy='16' r='10' fill='%23BF0D3E'/><text x='16' y='21' font-size='14' font-family='Arial' font-weight='700' fill='%23fff' text-anchor='middle'>M</text></svg>">
 <script>
-  // Old bookmarks pointed the board at the site root: ?station=B10 etc.
-  if (/[?&]station=/.test(location.search)) location.replace("board/" + location.search);
+  // Old bookmarks pointed the board at the site root: ?station=B10&group=1 etc.
+  // Everything after the ? is passed through, so group, theme, rows and level survive.
+  if (/[?&]station=/.test(location.search)) location.replace("board/" + location.search + location.hash);
 </script>
 <style>
   body { overflow-y: auto; }
@@ -74,7 +75,7 @@
     <div class="icon">&#128678;</div>
     <h2>Track diagram</h2>
     <p>A control-room style schematic: each line as two tracks of track circuits, stations, interlockings, and the
-      circuits that are occupied right now, lit the way the operations centre sees them.</p>
+      circuits that are occupied right now, lit the way the operations center sees them.</p>
     <span class="tag">live</span>
   </a>
   <a class="card" href="bus/">
@@ -119,16 +120,19 @@
   if (Metro.hasOwnKey()) set("pKey", "yours", "ok");
   Metro.api("Incidents.svc/json/Incidents").then((d) => {
     const inc = d.Incidents || [];
-    set("pApi", inc.length ? inc.length + " rail incident" + (inc.length > 1 ? "s" : "") : "no incidents", "ok");
+    set("pApi", inc.length ? inc.length + " rail incident" + (inc.length > 1 ? "s" : "") : "no rail incidents", "ok");
     const box = document.getElementById("incidents");
+    // LinesAffected looks like "RD;" or "BL; OR; SV;" (sometimes with spaces, sometimes empty).
     box.innerHTML = inc.slice(0, 6).map((i) => '<div class="inc"><span class="lines">' +
-      (i.LinesAffected || "").split(";").filter(Boolean).map((l) => Metro.lineBadge(l.trim())).join(" ") + "</span>" + Metro.esc(i.Description) + "</div>").join("");
+      (i.LinesAffected || "").split(";").map((l) => l.trim()).filter(Boolean).map(Metro.lineBadge).join(" ") + "</span>" + Metro.esc(i.Description) + "</div>").join("") +
+      (inc.length > 6 ? '<p class="muted" style="font-size:13px;margin:8px 0 0">' + (inc.length - 6) + " more on the track diagram page.</p>" : "");
   }).catch((e) => set("pApi", "unreachable: " + e.message, "err"));
-  Metro.gisTrains({ outFields: "ITT,TRACKLINE" }).then((t) => {
-    const rev = t.filter((x) => x.revenue).length;
+  // The GIS calls time out on their own (8 s here), so no pill stays on "…" for long.
+  Metro.gis("TRAIN_LOC_WMS_PUB", 0, { outFields: "ITT,TRACKLINE", returnGeometry: "false" }, 8000).then((d) => {
+    const rev = (d.features || []).filter((f) => f.attributes.TRACKLINE !== "Non-revenue").length;
     set("pGis", rev + " trains in service", "ok");
   }).catch(() => set("pGis", "GIS feed unreachable", "err"));
-  Metro.gis("BUS_LOC_WMS", 0, { outFields: "VEHICLENUMBER", returnGeometry: "false", returnCountOnly: "true" })
+  Metro.gis("BUS_LOC_WMS", 0, { outFields: "VEHICLENUMBER", returnGeometry: "false", returnCountOnly: "true" }, 8000)
     .then((d) => set("pBus", (d.count != null ? d.count : "?") + " buses", "ok"))
     .catch(() => set("pBus", "bus feed not answering", "err"));
 })();

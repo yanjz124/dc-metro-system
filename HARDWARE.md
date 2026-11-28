@@ -1,8 +1,9 @@
 # Driving a physical LED board
 
-Every data refresh (20 s), and every time the live door cue changes a row (a train
-at the platform opens its doors, see README), the page builds the same dot grid
-that the on-screen LED look draws and publishes it as a **frame**. A frame is the classic sign: a red
+Whenever the sign's content changes (new predictions every 20 s, or the live door
+cue promoting a row to `ARR` or `BRD`, checked every 4 s), the page builds the same
+dot grid that the on-screen LED look draws and publishes it as a **frame**.
+Identical content is not re-sent. A frame is the classic sign: a red
 `LN CAR DEST MIN` header and three amber rows, 19 character cells wide on a 5x7 font.
 
 Grid size with the default margins: **117 x 38 dots** (w x h): 19 cells of 6 dots
@@ -18,7 +19,8 @@ pixels and render `lines` itself.
 ### 1. In the page
 
 ```js
-MetroBoard.onFrame(frame => console.log(frame.lines));
+const off = MetroBoard.onFrame(frame => console.log(frame.lines));  // called at once with the latest frame
+// off() unsubscribes
 ```
 
 ### 2. WebSocket (JSON)
@@ -39,9 +41,15 @@ and reconnects every 10 s if the socket drops.
   ],
   "station": "Wheaton",
   "platform": "1",
+  "code": "B10",
   "ts": 1764360000000
 }
 ```
+
+`platform` is `1`, `2` or `mix` (both tracks in one list, as on an island-platform
+sign) and `code` is the station code of the level shown (`A01` for Metro Center's
+Red Line level, `C01` for its lower level). A frame always describes the first
+board on screen.
 
 An ESP32 running a WebSocket server (for example `WebSocketsServer` from the
 arduinoWebSockets library) can decode `pixels` with any base64 routine and copy it
@@ -66,7 +74,7 @@ Arduino sketch outline:
 
 ```cpp
 // read until "MB", then version, w, h, then w*h bytes into a buffer
-// then map each byte to a colour and push to the panel
+// then map each byte to a color and push to the panel
 ```
 
 ## Hardware notes
@@ -74,11 +82,12 @@ Arduino sketch outline:
 - A 128 x 32 HUB75 panel (or two 64 x 32 side by side) fits the 117 x 38 grid if
   you drop the 2-dot margin on each side and the blank gap row under the header, or
   simply use 128 x 64 and leave the rest dark.
-- The original signs were three-colour (red/green, with amber as both on). The
+- The original signs were three-color (red/green, with amber as both on). The
   palette maps directly: red = R, green = G, amber = R+G.
 - If you would rather drive the board from the text rows, each row is
   `ln` (2 chars), `car` (1), `dest` (up to 8), `min` (up to 3, right-aligned), which
   is exactly the 19-column layout in `board/led.js`.
-- Frames arrive once per 20 s with the API refresh, plus one whenever the live door
-  cue promotes a row to `BRD` or `ARR` (checked every 4 s). Nothing is sent otherwise,
-  so the board should hold the last frame.
+- Frames arrive only when the content changes: at most once per 20 s from the API
+  refresh plus one whenever the live door cue promotes a row (checked every 4 s).
+  Nothing is sent otherwise, so the board should hold the last frame. A new
+  WebSocket connection receives the latest frame immediately.

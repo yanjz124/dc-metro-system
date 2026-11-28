@@ -49,10 +49,10 @@ The window is the sign: no bezel, no caption, no status text on the board.
 Full screen on a 16:9 monitor it is laid out like the real screen: header bar,
 five rows, a row's worth of margin at the bottom. Two looks:
 
-- **LCD** replicates the current full-colour screens: blue header bar, coloured
+- **LCD** replicates the current full-color screens: blue header bar, colored
   line bullets (the Red Line as a single `R`, the others as `GR`, `YL`, `OR`,
   `BL`, `SV`), green digit for 8-car trains, white Helvetica text on dark navy.
-  Colours were sampled from photographs of the real screens.
+  Colors were sampled from photographs of the real screens.
 - **LED** replicates the classic three-row dot-matrix signs: red `LN CAR DEST MIN`
   header, amber rows, eight-character destinations such as `NewCrltn` and
   `SilvrSpg`, drawn dot by dot on a canvas with a 5x7 matrix font.
@@ -85,7 +85,7 @@ never invented or removed.
 
 **Physical LED board.** Every refresh, and every door-cue change, produces a
 frame for a hardware sign: the classic three-row dot grid (117 x 38 dots,
-four-colour palette) plus the text rows, over a WebSocket as JSON, over Web
+four-color palette) plus the text rows, over a WebSocket as JSON, over Web
 Serial as a small binary packet, or in-page with `MetroBoard.onFrame(fn)`.
 See [HARDWARE.md](HARDWARE.md).
 
@@ -93,7 +93,7 @@ See [HARDWARE.md](HARDWARE.md).
 from the predictions, including `ARR` and `BRD`. Trains are split by the API's
 `Group` field (platform side) and, at two-level stations, by level. The API
 spells terminals several ways (`Shady Grove`, `Shady Grv`, `SHADY GROVE`), so
-destinations are normalised to the sign's spelling. The crowding icons on the
+destinations are normalized to the sign's spelling. The crowding icons on the
 newer screens are not in any public feed, so they are omitted. The typeface on
 the real screens is Helvetica Bold; the page falls back to Arial Bold on
 Windows, which differs in small details.
@@ -101,14 +101,14 @@ Windows, which differs in small details.
 ## The other pages, briefly
 
 - **Live map.** Tracks are the GIS track model (1,299 segments: main tracks
-  coloured by service line, crossovers and pockets light grey, yards dim grey),
+  colored by service line, crossovers and pockets light gray, yards dim gray),
   projected to Web Mercator so tiles line up. Trains are snapped to the nearest
   segment with a matching track code, which is how the "off the main line" list
   catches single-tracking and yard moves. Speed is derived from the last ~6 s of
   GIS fixes (not published); a train whose fix is older than the rest of the feed
   says so instead of showing a stale speed. Circuit, run number and seconds at location come
   from the official Train Positions feed joined on the train id. A train's line
-  colour changes only after the feed reports the new value in two consecutive
+  color changes only after the feed reports the new value in two consecutive
   polls, because run reassignments toggle briefly. Non-revenue trains are violet.
 - **Track diagram.** Built from the official Standard Routes (ordered circuits
   per line and track, with station codes) and the Track Circuits graph (3,345
@@ -131,7 +131,7 @@ Windows, which differs in small details.
 | File | Purpose |
 | --- | --- |
 | `index.html` | Hub page |
-| `common.js`, `common.css` | Shared helpers (API key, JSONP, GIS queries, data loading, station list, top bar, projections) and look |
+| `common.js`, `common.css` | Shared helpers (API key, JSONP with a concurrency cap, GIS queries, data loading, station list, top bar, projections) and look |
 | `stations.js` | Station list from the Rail Station Information API, paired platforms merged, with coordinates and lines per level |
 | `data/tracks.json` | GIS track model, simplified to ~0.4 m (type, nodes, chain markers, geometry) |
 | `data/circuits.json`, `data/routes.json` | Official Track Circuits graph and Standard Routes, compacted |
