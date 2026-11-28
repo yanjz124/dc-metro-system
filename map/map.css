@@ -50,3 +50,6 @@ kbd { background: #2b303b; border-radius: 3px; padding: 0 5px; font-family: inhe
 #attrib[hidden] { display: none; }
 #side .sel { display: block; margin: 8px 0; font-size: 13px; color: var(--muted); }
 #side .sel select { display: block; width: 100%; margin-top: 4px; }
+
+/* non-revenue trains: violet badge, matching the map marker */
+.ln.NR { background: #b04cf0; color: #fff; }

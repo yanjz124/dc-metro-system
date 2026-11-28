@@ -20,6 +20,8 @@
   if (!/^(none|esri|osm)$/.test(settings.basemap)) settings.basemap = "osm";
   // Settings saved before the base map became the default still hold "none"; apply the new default once.
   if (!stored.v2) { settings.basemap = "osm"; settings.v2 = true; }
+  const NONREV = "#b04cf0";   // non-revenue trains: violet, nothing like the Silver Line grey
+  function badge(d) { return d.revenue && d.line ? Metro.lineBadge(d.line) : '<span class="ln NR">NR</span>'; }
   function persist() { localStorage.setItem("metroMap", JSON.stringify(settings)); }
 
   // ---------- chrome ----------
@@ -399,7 +401,7 @@
       if (d.at && d.at.doors) doors.push(tr);
     }
     $("counts").innerHTML = Object.keys(Metro.LINES).map((l) => Metro.lineBadge(l) + " " + (counts[l] || 0)).join(" &nbsp; ");
-    const item = (tr, extra) => '<li data-id="' + Metro.esc(tr.d.id) + '">' + Metro.lineBadge(tr.d.line || "NA") + " " + Metro.esc(tr.d.cars) + " cars to " + Metro.esc(tr.d.destName || "no passengers") +
+    const item = (tr, extra) => '<li data-id="' + Metro.esc(tr.d.id) + '">' + badge(tr.d) + " " + Metro.esc(tr.d.cars) + " cars to " + Metro.esc(tr.d.destName || "no passengers") +
       '<span class="muted">' + Metro.esc(extra) + "</span></li>";
     $("offMain").innerHTML = off.length ? off.map((tr) => item(tr, whereText(tr))).join("") : '<li class="muted">none</li>';
     $("doorsOpen").innerHTML = doors.length ? doors.map((tr) => item(tr, doorText(tr.d))).join("") : '<li class="muted">none</li>';
@@ -458,7 +460,7 @@
       ctx.translate(sx, sy);
       ctx.rotate(h);               // heading 0 = north = up on screen; rotate so the body's long axis points along the heading
       ctx.globalAlpha = tr.alpha;
-      const color = d.revenue && d.line ? Metro.LINES[d.line].color : "#8a8f9c";
+      const color = d.revenue && d.line ? Metro.LINES[d.line].color : NONREV;
       // body: long axis vertical (pointing up = heading)
       // One outline path: rounded body plus a nose. Stroked dark then white so the
       // train separates from a track of the same colour and from any base map.
@@ -626,7 +628,7 @@
     canvas.classList.toggle("hover", !!id);
     if (!id) { tip.hidden = true; return; }
     const d = trains.get(id).d;
-    tip.innerHTML = Metro.lineBadge(d.line || "NA") + " <b>" + Metro.esc(d.cars) + " cars</b> to " + Metro.esc(d.destName || "no passengers") +
+    tip.innerHTML = badge(d) + " <b>" + Metro.esc(d.cars) + " cars</b> to " + Metro.esc(d.destName || "no passengers") +
       '<br><span class="muted">' + Metro.esc(doorText(d)) + "</span><br><span class=\"muted\">train " + Metro.esc(d.id) + ", track " + Metro.esc(d.track || "?") + "</span>";
     tip.hidden = false;
     const tw = tip.offsetWidth, th = tip.offsetHeight;
