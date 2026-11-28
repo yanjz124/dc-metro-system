@@ -70,21 +70,25 @@ html, body {
 }
 
 .col-ln  { width: 2.2em; }
-.col-car { width: 2.3em; }
-.col-min { width: 2.4em; text-align: right; }
+.col-car { width: 2.75em; }
+.col-min { width: 3.2em; text-align: right; }
 
 .board td.min { text-align: right; font-variant-numeric: tabular-nums; }
 
+/* Line bullet: a true circle about the cap height of the row, two-letter code inside,
+   as on the current screens (GR, YL). */
 .bullet {
   display: inline-block;
-  width: 1.5em;
-  height: 1.15em;
-  line-height: 1.15em;
-  border-radius: 999px;
+  width: calc(var(--fs) * 1.08);
+  height: calc(var(--fs) * 1.08);
+  line-height: calc(var(--fs) * 1.08);
+  border-radius: 50%;
   text-align: center;
-  font-size: 0.72em;
+  font-size: calc(var(--fs) * 0.56);
+  letter-spacing: -0.02em;
   color: #fff;
-  margin-top: 0.08em;
+  vertical-align: middle;
+  margin-top: calc(var(--fs) * -0.06);
 }
 .bullet.YL { color: #000; }
 .bullet.SV { color: #000; }
@@ -99,6 +103,24 @@ html, body {
 td.car.eight { color: var(--eight); }
 
 tr.empty td { color: #888; font-weight: 400; }
+
+/* Classic LED sign: black face in a dark housing, canvas drawn by led.js */
+.board.led {
+  font-size: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  background: #0b0908;
+  border: 6px solid #2a1c14;
+  border-radius: 10px;
+  box-shadow: inset 0 0 30px rgba(0,0,0,.8), 0 0 0 1px #000;
+  margin: 0 auto;
+}
+.board.led canvas { display: block; border-radius: 3px; }
+.board.led .caption { font-size: 11px; padding: 0; }
 
 .caption {
   font-size: 0.4em;

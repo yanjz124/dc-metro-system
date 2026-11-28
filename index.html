@@ -23,6 +23,13 @@
     <select id="station"></select>
   </label>
 
+  <label>Display
+    <select id="theme">
+      <option value="lcd">LCD screen (current signs)</option>
+      <option value="led">LED dot matrix (classic signs)</option>
+    </select>
+  </label>
+
   <label>Platform
     <select id="group">
       <option value="all">Both platforms</option>
@@ -56,6 +63,8 @@
 </aside>
 
 <script src="stations.js"></script>
+<script src="ledfont.js"></script>
+<script src="led.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
