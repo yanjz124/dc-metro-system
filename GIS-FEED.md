@@ -1,0 +1,116 @@
+# WMATA's undocumented GIS server
+
+Probed 28 Nov 2026. This is the ArcGIS server behind WMATA's own live train map.
+It is not part of the developer API, needs no key, and could change or disappear
+at any time. Base URL:
+
+```
+https://gisservices.wmata.com/gisservices/rest/services/Public/
+```
+
+39 public services. The interesting ones:
+
+| Service | What it is | Live? |
+| --- | --- | --- |
+| `TRAIN_LOC_WMS_PUB/MapServer/0` | Every revenue train: position, line, cars, destination, track, door state | yes, ~every second |
+| `BUS_LOC_WMS/MapServer/0` | Every bus: position, speed, heading, route, trip, current and next stop | yes |
+| `Track_Base_WMS/MapServer/1` | 1,299 track segments with chain markers, switches, direction, service lines | static |
+| `Radio_Map_WMS_PRO/MapServer/3` | 123 platform polygons | static |
+| `Metrorail_Stations/FeatureServer/0` | 98 stations with codes, coordinates, above/below ground | static |
+| `MBSI_MAP_WMS/MapServer/0` | 276 station entrances with access type and lines served | static |
+| `WMATA_BS_RS_WMS/MapServer/3` | 499 bus bays at rail stations | static |
+| `RAIL_RIDERSHIP/MapServer/0,1` | Per-station entries and exits (values were null when probed) | unclear |
+| `HexLayer`, `Walksheds_SmartTOD`, `HalfMileBuffer` | Development and walkshed polygons around stations | static |
+
+## Train locations
+
+```
+TRAIN_LOC_WMS_PUB/MapServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=json
+```
+
+89 trains when probed (88 revenue, 1 non-revenue). Fields:
+
+| Field | Example | Notes |
+| --- | --- | --- |
+| `ITT` | `336` | Train id, stable across pulls, same as the official TrainPositions `TrainId` |
+| `DATE_TIME` | `11/28/2026 3:29:33 PM` | Eastern, string |
+| `CARNO` | `8` | 6, 8, occasionally 4 |
+| `TRACKLINE` | `Red` | Red, Orange, Yellow, Green, Blue, Silver, Non-revenue |
+| `TRACKNAME` | `B2` | Track code: line letter + track number |
+| `DEST_STATION` / `DESTSTATIONCODE` | `GLENMONT` / `B11` | Null / `D99` for no-passenger moves |
+| `DIRECTION` | `156.0` | Compass heading in degrees |
+| `TRIP_DIRECTION` | `1` or `2` | Same sense as the official API's DirectionNum |
+| `DESCRIPTION` | `Farragut West- Track 1;  Doors open right` | See below |
+| geometry | `x: -77.01762, y: 38.97499` | With `outSR=4326` you get lon/lat; default is Web Mercator |
+
+`DESCRIPTION` is the prize. It is null between stations, and at a station it
+reads `<station>- Track N;` followed by one of:
+
+- nothing (stopped, doors closed)
+- `motion;` (arriving or departing)
+- `Doors open left` / `Doors open right` / `Doors open bothsides`
+- `Doors operating manually; Doors open left`
+
+So the feed tells you a train is at a specific platform with its doors open,
+which the official API never does. Four pulls 15 s apart showed timestamps
+advancing every 1–2 s and a train at Farragut West going from `motion` to
+`Doors open right` between pulls.
+
+Queries that work:
+
+```
+# one line
+...query?where=TRACKLINE%3D%27Red%27&outFields=ITT,DEST_STATION,DESCRIPTION&f=json
+
+# trains within 800 m of Wheaton
+...query?geometry=-77.0529,39.0384&geometryType=esriGeometryPoint&inSR=4326
+        &distance=800&units=esriSRUnit_Meter&outFields=*&f=json
+
+# GeoJSON
+...query?where=1%3D1&outFields=*&f=geojson
+```
+
+Pagination (`resultRecordCount`) is not supported on this layer; ask for the
+whole set, it is small.
+
+## Using it from a static page
+
+The server sends **no CORS header**, so `fetch()` from github.io is blocked. But
+it honours `callback=`, so JSONP works:
+
+```html
+<script src="https://gisservices.wmata.com/.../0/query?where=1%3D1&outFields=*&outSR=4326&f=json&callback=onTrains"></script>
+```
+
+That is enough to drive a "train approaching" or "doors open" cue on the board
+without any proxy. A Cloudflare Worker would still be the cleaner option if you
+want caching or to hide the dependency.
+
+## Bus locations
+
+```
+BUS_LOC_WMS/MapServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=json
+```
+
+539 buses when probed. Per bus: `VEHICLENUMBER`, `ROUTENAME` (new letter codes
+such as `D80`, `P30`), `ROUTEVARNAME`, `DIRECTIONDESCRIPTION`, `SPEED`,
+`HDGDEG`, `TRIPID`, `TRIPSTARTTM`/`TRIPENDTM`, `CURRENTSTOPID`, `NEXTSTOPID`,
+`LOCATIONUPDATEDTS` (epoch ms). `maxRecordCount` is 1000, so one call gets the
+whole fleet. The `LATITUDE`/`LONGITUDE` attributes are rounded to integers; use
+the geometry instead.
+
+## Track model
+
+`Track_Base_WMS/MapServer/1` is the full track network: each segment has
+`TRACK_CODE` (`E1`), `TRACK_TYPE` (main track, pocket, yard), `FROM_CHM`/`TO_CHM`
+chain markers, `FROM_NODE`/`TO_NODE` (station code + switch id), `DIRECTION`,
+`SERVICE_LINES` and `RUSH_HOUR`. Together with the train layer's `TRACKNAME`
+this is enough to snap trains to track and work out order and spacing, which
+the official Track Circuits API only does by circuit id without coordinates.
+
+## Dead ends
+
+- `https://gis.wmata.com/metrotrain/index.html` (the link on DC Metro Monitor's
+  about page) returns HTTP 500. The map it hosted used the layer above.
+- `TRAIN_LOC_WMS_PUB_VW` is the same train layer with fields in a different order.
+- `BUS_LOC_WMS_SPECIAL` was empty.
