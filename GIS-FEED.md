@@ -46,13 +46,16 @@ TRAIN_LOC_WMS_PUB/MapServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=json
 `DESCRIPTION` is the prize. It is null between stations, and at a station it
 reads `<station>- Track N;` followed by one of:
 
-- nothing (stopped, doors closed)
-- `motion;` (arriving or departing)
+- nothing: the train is within the station's limits. Measured over 8 pulls, 51 of
+  243 such trains moved 25-190 m within one poll, so this is approaching, berthed
+  with doors closed, or departing. Do not read it as "stopped".
+- `motion;` (arriving or departing; not always set)
 - `Doors open left` / `Doors open right` / `Doors open bothsides`
 - `Doors operating manually; Doors open left`
 
 So the feed tells you a train is at a specific platform with its doors open,
-which the official API never does. Four pulls 15 s apart showed timestamps
+which the official API never does. Each train's `DATE_TIME` advances every 2-5 s
+whether it is moving or standing, so speed can be derived from consecutive fixes. Four pulls 15 s apart showed timestamps
 advancing every 1–2 s and a train at Farragut West going from `motion` to
 `Doors open right` between pulls.
 

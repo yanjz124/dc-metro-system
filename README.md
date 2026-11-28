@@ -77,10 +77,11 @@ seconds. Settings are saved in the browser and mirrored in the URL:
 **Live door cue.** The official predictions refresh every 20 s, so a train can
 open its doors well before the sign says `BRD`. The board also reads the GIS
 train layer every 4 s for the selected station and promotes the matching row the
-way the real sign would: doors open at the platform → `BRD`; pulling in with
-1 min or `ARR` showing → `ARR`; stopped at the platform with `ARR` showing →
-`BRD`. `BRD` sticks until the train leaves. Rows are only ever promoted, never
-invented or removed.
+way the real sign would: doors open at the platform → `BRD`; within the station's
+limits with 1 min showing → `ARR`. The feed's bare "at station" state is not a
+stop (trains carry it while approaching at speed), so only open doors ever mean
+`BRD`, which then sticks until the train leaves. Rows are only ever promoted,
+never invented or removed.
 
 **Physical LED board.** Every refresh, and every door-cue change, produces a
 frame for a hardware sign: the classic three-row dot grid (117 x 38 dots,
@@ -103,8 +104,9 @@ Windows, which differs in small details.
   coloured by service line, crossovers and pockets light grey, yards dim grey),
   projected to Web Mercator so tiles line up. Trains are snapped to the nearest
   segment with a matching track code, which is how the "off the main line" list
-  catches single-tracking and yard moves. Speed is derived from consecutive GIS
-  positions (not published). Circuit, run number and seconds at location come
+  catches single-tracking and yard moves. Speed is derived from the last ~6 s of
+  GIS fixes (not published); a train whose fix is older than the rest of the feed
+  says so instead of showing a stale speed. Circuit, run number and seconds at location come
   from the official Train Positions feed joined on the train id. A train's line
   colour changes only after the feed reports the new value in two consecutive
   polls, because run reassignments toggle briefly. Non-revenue trains are violet.

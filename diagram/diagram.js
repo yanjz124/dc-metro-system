@@ -388,7 +388,7 @@
         "<tr><td>Direction</td><td>" + t.DirectionNum + (t.DirectionNum === 1 ? " (toward the right end)" : " (toward the left end)") + "</td></tr>" +
         "<tr><td>Circuit</td><td>" + t.CircuitId + (on ? "<br>" + on.map((o) => o.line + " track " + o.track + " #" + o.i).join("<br>") : " (off route)") + "</td></tr>" +
         "<tr><td>At location</td><td>" + t.SecondsAtLocation + " s</td></tr>" +
-        (g ? "<tr><td>GIS</td><td>" + (g.at ? Metro.esc(g.at.station) + " track " + g.at.track + (g.at.doors ? " · doors open " + g.at.doors : g.at.motion ? " · moving" : " · stopped") : "between stations") +
+        (g ? "<tr><td>GIS</td><td>" + (g.at ? Metro.esc(g.at.station) + " track " + g.at.track + (g.at.doors ? " · doors open " + g.at.doors : g.at.motion ? " · moving" : " · in station limits") : "between stations") +
           "<br>track " + Metro.esc(g.track) + " · heading " + Math.round(g.heading || 0) + "° · " + Metro.esc(g.time) + "</td></tr>" : "<tr><td>GIS</td><td class=\"muted\">not in feed</td></tr>") +
         "</table>";
     }
@@ -403,7 +403,7 @@
       let html = "";
       if (r.dataset.train) {
         const t = positions.find((x) => x.TrainId === r.dataset.train);
-        if (t) { const g = gisById.get(t.TrainId); html = "<b>Train " + Metro.esc(t.TrainId) + "</b> · " + t.CarCount + " cars · " + (trainLine(t) || "--") + " → " + Metro.esc(Metro.stationName(t.DestinationStationCode) || "?") + "<br>circuit " + t.CircuitId + " · " + t.SecondsAtLocation + " s here" + (g && g.at ? "<br>" + Metro.esc(g.at.station) + (g.at.doors ? ", doors open " + g.at.doors : g.at.motion ? ", moving" : ", stopped") : ""); }
+        if (t) { const g = gisById.get(t.TrainId); html = "<b>Train " + Metro.esc(t.TrainId) + "</b> · " + t.CarCount + " cars · " + (trainLine(t) || "--") + " → " + Metro.esc(Metro.stationName(t.DestinationStationCode) || "?") + "<br>circuit " + t.CircuitId + " · " + t.SecondsAtLocation + " s here" + (g && g.at ? "<br>" + Metro.esc(g.at.station) + (g.at.doors ? ", doors open " + g.at.doors : g.at.motion ? ", moving" : ", in station limits") : ""); }
       } else if (r.dataset.c) {
         const id = +r.dataset.c; const on = onRoute.get(id) || [];
         const st = on.find((o) => o.station);

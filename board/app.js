@@ -335,7 +335,9 @@
   // whether their doors are open, a second or two after it happens. The official
   // predictions only catch up at the next 20 s poll. Where a train at the platform
   // matches a prediction row (same destination code, same line) the row is promoted
-  // the way the real sign would show it: doors open -> BRD, pulling in -> ARR.
+  // the way the real sign would show it: doors open -> BRD, within station limits
+  // and due -> ARR. The feed's bare "Station- Track N;" state is not a stop (trains
+  // carry it while approaching at speed), so only open doors ever mean BRD.
   // Nothing is invented: rows are only ever promoted, never added or removed, and
   // a train that reached BRD keeps it until it leaves the platform (an 8-car train
   // berthing often reports "motion" again as it creeps forward; the real sign does
@@ -366,11 +368,10 @@
       if (best < 0) continue;
       used.add(best);
       const t = out[best];
-      const due = t.Min === "ARR" || t.Min === "BRD" || (isNum(t.Min) && +t.Min <= 1);
-      if (g.doors || (!g.motion && due)) berthed.add(g.id);
+      if (g.doors) berthed.add(g.id);
       let min = t.Min;
       if (berthed.has(g.id)) min = "BRD";
-      else if (g.motion && isNum(t.Min) && +t.Min <= 1) min = "ARR";
+      else if (isNum(t.Min) && +t.Min <= 1) min = "ARR";
       if (min !== t.Min) out[best] = Object.assign({}, t, { Min: min, live: true });
     }
     return out;

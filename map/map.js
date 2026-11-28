@@ -306,26 +306,37 @@
       let tr = trains.get(d.id);
       if (!tr) {
         tr = { d, fx: x, fy: y, tx: x, ty: y, t0: now, alpha: 0, gone: false, snap: null,
-          line: d.line, lineName: d.lineName, revenue: d.revenue, pending: null };
+          line: d.line, lineName: d.lineName, revenue: d.revenue, pending: null,
+          hist: gisMs(d.time) ? [{ t: gisMs(d.time), lon: d.lon, lat: d.lat }] : [], speed: null, fixAt: gisMs(d.time) || 0 };
         trains.set(d.id, tr);
       } else {
         const [cx, cy] = pos(tr, now);
-        // Speed is not in the feed; derive it from the distance moved between two GIS
-        // timestamps (per train, 1-2 s resolution) and smooth it a little.
-        const tPrev = gisMs(tr.d.time), tNow = gisMs(d.time);
-        if (tNow && tPrev && tNow > tPrev) {
-          const dt = (tNow - tPrev) / 1000;
-          if (dt <= 60) {
-            const v = Metro.distM(tr.d.lon, tr.d.lat, d.lon, d.lat) / dt;   // m/s
-            // Metrorail tops out near 75 mph (34 m/s); anything faster is the id jumping
-            // to a different consist (reassignment at a terminal), not motion.
-            if (v <= 40) { tr.speed = tr.speed == null ? v : tr.speed * 0.4 + v * 0.6; tr.speedAt = now; }
-            else tr.speed = null;
+        // Speed is not in the feed; derive it from the distance moved over the last
+        // few GIS fixes (each train's timestamp advances every 2-5 s, standing or not).
+        // A window of ~6 s smooths circuit-to-circuit jitter without the lag of a
+        // running average. The bare "Station- Track N;" state is NOT a stop (trains
+        // carry it while approaching and departing at speed), so it never zeroes speed.
+        const tNow = gisMs(d.time);
+        if (tNow) {
+          const last = tr.hist[tr.hist.length - 1];
+          if (!last || tNow > last.t) {
+            if (last) {
+              const step = Metro.distM(last.lon, last.lat, d.lon, d.lat) / ((tNow - last.t) / 1000);
+              // Metrorail tops out near 75 mph (34 m/s); faster is the id jumping to a
+              // different consist (reassignment at a terminal), not motion: restart.
+              if (step > 40) tr.hist = [];
+            }
+            tr.hist.push({ t: tNow, lon: d.lon, lat: d.lat });
+            while (tr.hist.length > 1 && tNow - tr.hist[0].t > 20000) tr.hist.shift();
+            // Measure against the newest fix that is at least 5 s old (or the oldest kept).
+            const older = tr.hist.filter((h) => tNow - h.t >= 5000);
+            const base = older.length ? older[older.length - 1] : tr.hist[0];
+            const dt = (tNow - base.t) / 1000;
+            if (dt >= 2) tr.speed = Metro.distM(base.lon, base.lat, d.lon, d.lat) / dt;
           }
-        } else if (tNow && tPrev && tNow === tPrev && now - (tr.speedAt || 0) > 15000) {
-          tr.speed = 0;   // position has not been updated for a while: standing
+          tr.fixAt = tNow;
         }
-        if (d.at && !d.at.motion) tr.speed = 0;   // the feed says it is standing at a platform
+        if (d.at && d.at.doors) tr.speed = 0;   // doors open: it is standing, whatever the last fixes said
         tr.fx = cx; tr.fy = cy; tr.tx = x; tr.ty = y; tr.t0 = now; tr.gone = false;
         // TRACKLINE is the operational assignment and can flip for a poll or two while a
         // run is turned or reassigned; only adopt a new line after two consecutive polls.
@@ -339,6 +350,7 @@
       tr.snap = snapTrain(d, x, y);
     }
     for (const [id, tr] of trains) if (!seen.has(id)) tr.gone = true;
+    feedNewest = Math.max(0, ...list.map((d) => gisMs(d.time)));
     lastUpdate = new Date();
     const inService = list.filter((d) => d.revenue && d.lon != null).length;
     Metro.status("updated " + Metro.fmtTime(lastUpdate));
@@ -348,11 +360,15 @@
     dirty = true;
   }
 
+  let feedNewest = 0;
   function gisMs(t) { const ms = Date.parse(t || ""); return Number.isFinite(ms) ? ms : 0; }
   function speedText(tr) {
+    // A fix much older than the rest of the feed means this train's position is not
+    // being updated; say so rather than reporting a speed from stale data.
+    if (feedNewest && tr.fixAt && feedNewest - tr.fixAt > 12000) return "no position fix for " + Math.round((feedNewest - tr.fixAt) / 1000) + " s";
     if (tr.speed == null) return null;
     const mph = tr.speed * 2.23694;
-    return mph < 1.5 ? "stopped" : "~" + Math.round(mph) + " mph";
+    return mph < 1.5 ? "standing" : "~" + Math.round(mph) + " mph";
   }
 
   // Official TrainPositions (developer API, with the key): circuit id, run number and
@@ -430,7 +446,7 @@
     let s = "at " + d.at.station + (d.at.track ? ", track " + d.at.track : "");
     if (d.at.doors) s += ", doors open " + d.at.doors;
     else if (d.at.motion) s += ", moving";
-    else s += ", stopped, doors closed";
+    else s += ", in station limits";
     if (d.at.manual) s += " (manual)";
     return s;
   }

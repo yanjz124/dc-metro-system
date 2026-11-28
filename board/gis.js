@@ -45,7 +45,8 @@ const Gis = (() => {
   }
 
   // "Farragut West- Track 1;  Doors open right" -> { track: "1", doors: "right", motion: false }
-  // Null between stations. "motion;" while pulling in or out. No state = stopped, doors closed.
+  // Null between stations. "motion;" while pulling in or out. No state = within the
+  // station's limits (approaching, berthed with doors closed, or departing): not a stop.
   function parseDesc(d) {
     if (!d) return null;
     const m = /Track\s*(\d)/i.exec(d);
@@ -127,7 +128,7 @@ const Gis = (() => {
     if (!trains.length) return "live feed: no train at platform";
     return "live feed: " + trains.map((t) =>
       (t.line || "--") + " " + t.cars + " " + (t.destName || "?") + " on track " + t.track[1] +
-      (t.doors ? ", doors open " + t.doors : t.motion ? ", moving" : ", stopped")
+      (t.doors ? ", doors open " + t.doors : t.motion ? ", moving" : ", in station limits")
     ).join("; ");
   }
 
