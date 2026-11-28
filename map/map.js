@@ -310,6 +310,22 @@
         trains.set(d.id, tr);
       } else {
         const [cx, cy] = pos(tr, now);
+        // Speed is not in the feed; derive it from the distance moved between two GIS
+        // timestamps (per train, 1-2 s resolution) and smooth it a little.
+        const tPrev = gisMs(tr.d.time), tNow = gisMs(d.time);
+        if (tNow && tPrev && tNow > tPrev) {
+          const dt = (tNow - tPrev) / 1000;
+          if (dt <= 60) {
+            const v = Metro.distM(tr.d.lon, tr.d.lat, d.lon, d.lat) / dt;   // m/s
+            // Metrorail tops out near 75 mph (34 m/s); anything faster is the id jumping
+            // to a different consist (reassignment at a terminal), not motion.
+            if (v <= 40) { tr.speed = tr.speed == null ? v : tr.speed * 0.4 + v * 0.6; tr.speedAt = now; }
+            else tr.speed = null;
+          }
+        } else if (tNow && tPrev && tNow === tPrev && now - (tr.speedAt || 0) > 15000) {
+          tr.speed = 0;   // position has not been updated for a while: standing
+        }
+        if (d.at && !d.at.motion) tr.speed = 0;   // the feed says it is standing at a platform
         tr.fx = cx; tr.fy = cy; tr.tx = x; tr.ty = y; tr.t0 = now; tr.gone = false;
         // TRACKLINE is the operational assignment and can flip for a poll or two while a
         // run is turned or reassigned; only adopt a new line after two consecutive polls.
@@ -330,6 +346,37 @@
     refreshLists();
     if (selectedId && trains.has(selectedId)) showSelected();
     dirty = true;
+  }
+
+  function gisMs(t) { const ms = Date.parse(t || ""); return Number.isFinite(ms) ? ms : 0; }
+  function speedText(tr) {
+    if (tr.speed == null) return null;
+    const mph = tr.speed * 2.23694;
+    return mph < 1.5 ? "stopped" : "~" + Math.round(mph) + " mph";
+  }
+
+  // Official TrainPositions (developer API, with the key): circuit id, run number and
+  // seconds at location, joined on TrainId = the GIS ITT. Optional: if the shared demo
+  // key is throttled the rows simply stay absent.
+  const official = new Map();
+  let officialAt = null;
+  async function updateOfficial() {
+    try {
+      const d = await Metro.api("TrainPositions/TrainPositions?contentType=json");
+      official.clear();
+      for (const t of d.TrainPositions || []) official.set(t.TrainId, { circuit: t.CircuitId, run: t.TrainNumber, secs: t.SecondsAtLocation, service: t.ServiceType, dirNum: t.DirectionNum });
+      officialAt = Date.now();
+    } catch (_) { /* keep the last join; it ages out below */ }
+    if (hoverId) dirty = true;
+  }
+  function officialText(id) {
+    const o = official.get(id);
+    if (!o || Date.now() - officialAt > 60000) return null;
+    const parts = ["circuit " + o.circuit];
+    if (o.run && o.run !== "000") parts.push("run " + o.run);
+    if (o.secs != null) parts.push(o.secs + " s at this location");
+    if (o.service && o.service !== "Normal") parts.push(o.service === "NoPassengers" ? "no passengers" : o.service.toLowerCase());
+    return parts.join(" · ");
   }
 
   // Distance from a point to a polyline, in metres; returns { d, frac } with frac along the path.
@@ -433,6 +480,8 @@
       ["Track", Metro.esc(d.track || "?") + (d.dir ? ", direction " + Metro.esc(d.dir) : "")],
       ["State", Metro.esc(doorText(d))],
       ["On", Metro.esc(whereText(tr)) + (tr.snap ? " (" + Math.round(tr.snap.dist) + " m off the line)" : "")],
+      ["Speed", speedText(tr) || "not yet measured"],
+      ["Official", officialText(d.id) || "not available (positions feed throttled or off)"],
       ["Heading", d.heading != null ? Math.round(d.heading) + "°" : "?"],
       ["Position", d.lat != null ? d.lat.toFixed(5) + ", " + d.lon.toFixed(5) : "?"],
       ["GIS time", Metro.esc(d.time)],
@@ -627,9 +676,15 @@
     if (id !== hoverId) { hoverId = id; dirty = true; }
     canvas.classList.toggle("hover", !!id);
     if (!id) { tip.hidden = true; return; }
-    const d = trains.get(id).d;
+    const tr = trains.get(id), d = tr.d;
+    const m = (t) => '<br><span class="muted">' + Metro.esc(t) + "</span>";
+    const sp = speedText(tr), of = officialText(d.id);
     tip.innerHTML = badge(d) + " <b>" + Metro.esc(d.cars) + " cars</b> to " + Metro.esc(d.destName || "no passengers") +
-      '<br><span class="muted">' + Metro.esc(doorText(d)) + "</span><br><span class=\"muted\">train " + Metro.esc(d.id) + ", track " + Metro.esc(d.track || "?") + "</span>";
+      m(doorText(d)) +
+      m("train " + d.id + " · track " + (d.track || "?") + (sp ? " · " + sp : "") + (d.heading != null ? " · heading " + Math.round(d.heading) + "°" : "")) +
+      (of ? m(of) : "") +
+      m(whereText(tr)) +
+      m("GIS " + (d.time || "").replace(/^\S+\s/, ""));
     tip.hidden = false;
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     tip.style.left = Math.min(W - tw - 8, sx + 14) + "px";
@@ -655,6 +710,7 @@
     fit();
     requestAnimationFrame(frame);
     Metro.poll(update, POLL_MS);
+    Metro.poll(updateOfficial, 10000);
   }).catch((e) => Metro.status("could not load track data: " + e.message, true));
 
   // MetroMap.setView({ cx, cy, scale }) recentres (cx/cy from Metro.toMerc); fit() refits to the visible area.
