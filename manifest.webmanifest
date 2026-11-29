@@ -1,0 +1,14 @@
+{
+  "name": "DC Metro System",
+  "short_name": "DC Metro",
+  "description": "Live views of Washington's Metrorail from WMATA's public feeds.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#061a48",
+  "theme_color": "#3f82f2",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

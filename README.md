@@ -169,6 +169,17 @@ Windows, which differs in small details.
 | `GIS-FEED.md` | What is on WMATA's GIS server and how each page uses it |
 | `HARDWARE.md` | Frame formats for a physical LED board |
 
+## Phones and tablets
+
+Every page lays out for a phone (the top bar wraps, panels stack or start
+collapsed, tables scroll inside their cards). Keyboard shortcuts have touch
+equivalents: the board's gear (tap the screen to show it) and its Full screen
+button, the map's buttons at the left and pinch/drag, the diagram's zoom and
+full-screen buttons, the bus board's full-screen button. iPhone Safari has no
+page full-screen API, so for a true full-screen sign use Share, **Add to Home
+Screen**, and open it from the icon; the site ships a web app manifest so it
+launches without browser chrome. Android Chrome supports the buttons directly.
+
 ## Deploying a change
 
 GitHub Pages caches each file for 10 minutes independently, so a browser can

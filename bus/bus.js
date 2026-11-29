@@ -21,7 +21,10 @@
   let stationCode = (params.get("station") || localStorage.getItem("busStation") || DEFAULT_STATION).toUpperCase();
   if (!Metro.station(stationCode)) stationCode = DEFAULT_STATION;   // a stale or mistyped code must not blank the page
 
-  Metro.topbar("Bus bays", '<select id="stationSel" title="Station"></select>');
+  Metro.topbar("Bus bays", '<select id="stationSel" title="Station"></select><button id="fullBtn" title="full screen (F)">&#x26F6;</button>');
+  const toggleFullscreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); };
+  $("fullBtn").addEventListener("click", toggleFullscreen);
+  if (!document.documentElement.requestFullscreen) $("fullBtn").hidden = true;   // iOS Safari
   const sel = $("stationSel");
   Metro.fillStationSelect(sel, stationCode);
   sel.addEventListener("change", () => { setStation(sel.value); });
@@ -281,7 +284,7 @@
   // Keys: F fullscreen. Cursor hides when idle, like the rail board.
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-    if (e.key === "f" || e.key === "F") { e.preventDefault(); document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); }
+    if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFullscreen(); }
   });
   let idleTimer = null;
   function wake() { document.body.classList.remove("idle"); clearTimeout(idleTimer); idleTimer = setTimeout(() => document.body.classList.add("idle"), 4000); }

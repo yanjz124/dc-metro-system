@@ -2,10 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#061a48">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DC Metro">
+<link rel="apple-touch-icon" href="icon.svg">
 <title>DC Metro System</title>
 <meta name="description" content="Live views of the Washington Metrorail system built on WMATA's public feeds: platform signs, a live map, a control-room track diagram, bus boards, dwell statistics and station information. Static, front-end only.">
-<link rel="stylesheet" href="common.css?v=202611291446">
+<link rel="stylesheet" href="common.css?v=202611291457">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23061a48'/><circle cx='16' cy='16' r='10' fill='%23BF0D3E'/><text x='16' y='21' font-size='14' font-family='Arial' font-weight='700' fill='%23fff' text-anchor='middle'>M</text></svg>">
 <script>
   // Old bookmarks pointed the board at the site root: ?station=B10&group=1 etc.
@@ -129,8 +136,8 @@
   Source on <a href="https://github.com/yanjz124/dc-metro-system">GitHub</a>. Not affiliated with WMATA.
 </footer>
 
-<script src="stations.js?v=202611291446"></script>
-<script src="common.js?v=202611291446"></script>
+<script src="stations.js?v=202611291457"></script>
+<script src="common.js?v=202611291457"></script>
 <script>
 (async () => {
   const set = (id, text, cls) => { const el = document.getElementById(id); el.querySelector("b").textContent = text; el.className = "pill " + (cls || ""); };

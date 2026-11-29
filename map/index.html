@@ -2,11 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#061a48">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DC Metro">
+<link rel="apple-touch-icon" href="../icon.svg">
 <title>Live map · DC Metro System</title>
 <meta name="description" content="Live map of every Metrorail train on WMATA's own track model, updated every few seconds.">
-<link rel="stylesheet" href="../common.css?v=202611291446">
-<link rel="stylesheet" href="map.css?v=202611291446">
+<link rel="stylesheet" href="../common.css?v=202611291457">
+<link rel="stylesheet" href="map.css?v=202611291457">
 </head>
 <body>
 
@@ -58,12 +65,12 @@
     </section>
 
     <p class="muted small">Positions from WMATA's GIS train layer (undocumented; read every 3 s, positions step from one track circuit to the next, so speeds are averages). Track model from the same server. Base map tiles from OpenStreetMap or Esri, no key needed.
-      Keys: <kbd>F</kbd> fullscreen, <kbd>+</kbd>/<kbd>−</kbd> zoom, <kbd>0</kbd> fit, <kbd>Esc</kbd> deselect.</p>
+      Keys: <kbd>F</kbd> full screen, <kbd>+</kbd>/<kbd>−</kbd> zoom, <kbd>0</kbd> fit, <kbd>Esc</kbd> deselect. Touch: drag to pan, pinch to zoom, tap a train; the buttons at the left do the rest. iPhone has no page full screen: use Add to Home Screen.</p>
   </aside>
 </main>
 
-<script src="../stations.js?v=202611291446"></script>
-<script src="../common.js?v=202611291446"></script>
-<script src="map.js?v=202611291446"></script>
+<script src="../stations.js?v=202611291457"></script>
+<script src="../common.js?v=202611291457"></script>
+<script src="map.js?v=202611291457"></script>
 </body>
 </html>

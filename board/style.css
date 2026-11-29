@@ -195,6 +195,8 @@ body:not(.idle) #gear { opacity: 0.6; }
 }
 /* Apply/Close stay visible at the bottom of the panel however far it is scrolled. */
 #panel .row { display: flex; gap: 8px; position: sticky; bottom: -20px; margin: 16px -20px -20px; padding: 12px 20px 20px; background: #111318; box-shadow: 0 -8px 12px rgba(17,19,24,.9); }
+#panel .row.inline { position: static; margin: 8px 0 0; padding: 0; background: none; box-shadow: none; }
+#panel button:disabled { opacity: .6; cursor: default; }
 #panel details summary { cursor: pointer; list-style: none; }
 #panel details summary::-webkit-details-marker { display: none; }
 #panel details summary h3 { display: inline-block; }

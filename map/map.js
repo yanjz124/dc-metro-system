@@ -39,6 +39,9 @@
   const ctx = canvas.getContext("2d");
   const tip = $("tip");
   const side = $("side");
+  // On a phone the panel would cover the map, so it starts collapsed there unless the
+  // user has chosen otherwise on this device.
+  if (stored.side == null && window.innerWidth < 700) settings.side = false;
   side.classList.toggle("hidden", !settings.side);
   let userMoved = false;      // once the user pans/zooms, fit() no longer runs automatically
   $("sideToggle").addEventListener("click", () => {

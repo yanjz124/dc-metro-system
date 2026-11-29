@@ -482,6 +482,7 @@
     $("zout").addEventListener("click", () => zoom(0.8));
     $("zfit").addEventListener("click", fit);
     $("zfull").addEventListener("click", toggleFullscreen);
+    if (!document.documentElement.requestFullscreen) $("zfull").hidden = true;   // iOS Safari has no page full screen
     // Only the scroller's width matters to the fit; a height-only resize (a phone's URL bar
     // showing or hiding, the stacked panel growing) must not rebuild the whole SVG.
     let fitW = $("scroller").clientWidth;

@@ -173,8 +173,11 @@
 
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen().catch(() => {});
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
   }
+  $("fullBtn").addEventListener("click", () => { closePanel(); toggleFullscreen(); });
+  // iOS Safari has no page full-screen API; say so instead of a dead button.
+  if (!document.documentElement.requestFullscreen) { $("fullBtn").disabled = true; $("fullBtn").textContent = "Full screen: add to Home Screen on iPhone"; }
 
   // Hide the cursor and the gear after a few seconds without mouse movement.
   let idleTimer = null;
