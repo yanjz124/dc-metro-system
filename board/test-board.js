@@ -112,7 +112,7 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   assert.ok(/station=B10/.test(w.location.search) && /group=mix/.test(w.location.search) && !/rows=/.test(w.location.search), "URL mirrors the settings: " + w.location.search);
 
   // ---- 2. splitGroups at a two-level station ----
-  w = makeDom("?station=A01&live=off", {});
+  w = makeDom("?station=A01&level=all&group=all&live=off", {});
   load(w);
   const T = (Line, Destination, Min, Group, LocationCode, extra) => Object.assign({ Line, Destination, Min, Group, LocationCode, Car: "8", DestinationCode: null }, extra);
   const trains = [T("RD", "Glenmont", "3", "1", "A01"), T("RD", "Shady Grove", "BRD", "2", "A01"), T("BL", "Largo", "1", "1", "C01"), T("SV", "Ashburn", "", "2", "C01")];
