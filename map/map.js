@@ -6,9 +6,13 @@
   "use strict";
 
   const POLL_MS = 3000;
-  const ANIM_MS = 2500;
+  const ANIM_MS = 2500;        // fallback glide time when a train's speed is not known yet
   const SNAP_M = 40;
-  // Web Mercator metres are stretched by 1/cos(lat) at DC; MERC_K converts real metres to projected.
+  const SPEED_WINDOW_MS = 60000;   // fixes kept per train for the speed estimate
+  const SPEED_IDLE_S = 20;         // seconds without a position change before "no movement"
+  const SPEED_MIN_SPAN_S = 25;     // position changes must span this long before a speed is shown
+  const JUMP_M = 600;              // a step longer than this is the id moving to another consist
+  // Web Mercator meters are stretched by 1/cos(lat) at DC; MERC_K converts real meters to projected.
   const MERC_K = 1 / Math.cos(38.9 * Math.PI / 180);
   const SNAP_P = SNAP_M * MERC_K;
   const R = 6378137, WORLD = 2 * Math.PI * R;
@@ -20,7 +24,7 @@
   if (!/^(none|esri|osm)$/.test(settings.basemap)) settings.basemap = "osm";
   // Settings saved before the base map became the default still hold "none"; apply the new default once.
   if (!stored.v2) { settings.basemap = "osm"; settings.v2 = true; }
-  const NONREV = "#b04cf0";   // non-revenue trains: violet, nothing like the Silver Line grey
+  const NONREV = "#b04cf0";   // non-revenue trains: violet, nothing like the Silver Line gray
   function badge(d) { return d.revenue && d.line ? Metro.lineBadge(d.line) : '<span class="ln NR">NR</span>'; }
   function persist() { localStorage.setItem("metroMap", JSON.stringify(settings)); }
 
@@ -58,7 +62,11 @@
   }
   for (const [id, key] of [["nonrev", "nonrev"], ["yards", "yards"], ["labels", "labels"], ["follow", "follow"]]) {
     $(id).checked = !!settings[key];
-    $(id).addEventListener("change", () => { settings[key] = $(id).checked; persist(); staticDirty = true; dirty = true; refreshLists(); });
+    $(id).addEventListener("change", () => {
+      settings[key] = $(id).checked; persist(); refreshLists();
+      if (key === "follow" && settings.follow && selectedId && trains.has(selectedId)) { const f = trains.get(selectedId); view.cx = f.tx; view.cy = f.ty; }
+      staticDirty = true; dirty = true;
+    });
   }
   $("basemap").value = settings.basemap;
   $("basemap").addEventListener("change", () => { settings.basemap = $("basemap").value; persist(); syncAttribution(); staticDirty = true; dirty = true; });
@@ -71,7 +79,7 @@
   syncAttribution();
 
   // ---------- geometry ----------
-  // view: centre in projected metres, scale in px per metre
+  // view: center in projected meters, scale in px per meter
   const view = { cx: 0, cy: 0, scale: 0.02 };
   let W = 0, H = 0, dpr = 1;
   let staticLayer = null;      // offscreen canvas with tracks, platforms, stations
@@ -81,7 +89,7 @@
   function toScreen(x, y) { return [(x - view.cx) * view.scale + W / 2, (y - view.cy) * view.scale + H / 2]; }
   function fromScreen(sx, sy) { return [(sx - W / 2) / view.scale + view.cx, (sy - H / 2) / view.scale + view.cy]; }
 
-  let segs = [];        // { kind, colors[], pts:[[x,y]...] (metres), bbox, raw }
+  let segs = [];        // { kind, colors[], pts:[[x,y]...] (meters), bbox, raw }
   let platforms = [];   // [[x,y]...] rings
   let stations = [];    // { s, x, y, major }
   let bbox = null;
@@ -173,7 +181,7 @@
     c.strokeStyle = "#6c7aa3"; c.lineWidth = wX;
     for (const s of segs) if (s.kind === "xover" && visible(s.bbox, 20)) strokePts(c, s.pts.map(([x, y]) => toScreen(x, y)));
 
-    // Main tracks are drawn a little subdued so the trains (full colour, white outline) read on top.
+    // Main tracks are drawn a little subdued so the trains (full color, white outline) read on top.
     c.globalAlpha = 0.62;
 
     for (const s of segs) {
@@ -249,9 +257,8 @@
   function drawTiles(c) {
     const src = settings.basemap;
     if (src === "none") return;
-    // one tile pixel ~ one device pixel: CARTO serves @2x tiles, OSM does not, so OSM steps up a zoom on hi-dpi
-    let z = Math.round(Math.log2(view.scale * WORLD / 256));
-    if (dpr > 1) z += 1;
+    // one tile pixel ~ one device pixel (neither source serves @2x tiles, so hi-dpi screens step up a zoom)
+    let z = Math.round(Math.log2(view.scale * WORLD * dpr / 256));
     z = Math.max(0, Math.min(src === "esri" ? 16 : 19, z));
     const n = Math.pow(2, z);
     const size = view.scale * WORLD / n;                 // css px per tile at this view
@@ -274,14 +281,17 @@
   }
 
   // ---------- trains ----------
-  const trains = new Map();   // id -> { d (latest data), fx, fy, tx, ty, t0, alpha, gone, snap }
+  const trains = new Map();   // id -> { d (latest data), fx, fy, tx, ty, t0, dur, alpha, gone, snap, hist, speed }
   let lastUpdate = null;
   let selectedId = null;
   let hoverId = null;
 
+  // The feed's positions step from track circuit to track circuit (150-200 m) and
+  // then sit still for a few fixes, so each new position is glided to over the time
+  // the train would really take at its estimated speed; a 2.5 s ease is the fallback.
   function pos(tr, now) {
-    const k = Math.min(1, (now - tr.t0) / ANIM_MS);
-    const e = k < 1 ? 1 - Math.pow(1 - k, 2) : 1;
+    const k = Math.min(1, (now - tr.t0) / (tr.dur || ANIM_MS));
+    const e = tr.dur ? k : (k < 1 ? 1 - Math.pow(1 - k, 2) : 1);
     return [tr.fx + (tr.tx - tr.fx) * e, tr.fy + (tr.ty - tr.fy) * e];
   }
   function lineOk(d) {
@@ -305,39 +315,59 @@
       seen.add(d.id);
       let tr = trains.get(d.id);
       if (!tr) {
-        tr = { d, fx: x, fy: y, tx: x, ty: y, t0: now, alpha: 0, gone: false, snap: null,
+        tr = { d, fx: x, fy: y, tx: x, ty: y, t0: now, dur: 0, alpha: 0, gone: false, snap: null,
           line: d.line, lineName: d.lineName, revenue: d.revenue, pending: null,
           hist: gisMs(d.time) ? [{ t: gisMs(d.time), lon: d.lon, lat: d.lat }] : [], speed: null, fixAt: gisMs(d.time) || 0 };
         trains.set(d.id, tr);
       } else {
         const [cx, cy] = pos(tr, now);
-        // Speed is not in the feed; derive it from the distance moved over the last
-        // few GIS fixes (each train's timestamp advances every 2-5 s, standing or not).
-        // A window of ~6 s smooths circuit-to-circuit jitter without the lag of a
-        // running average. The bare "Station- Track N;" state is NOT a stop (trains
-        // carry it while approaching and departing at speed), so it never zeroes speed.
+        // Speed is not in the feed. Positions step from track circuit to track circuit
+        // (0 m for a few fixes, then 150-200 m in one) while each train's timestamp
+        // advances every 2-5 s whether it moves or not. A single step is therefore
+        // meaningless; the estimate is the path between the first and the last position
+        // change in the last 60 s, divided by the time between those changes, which
+        // needs at least two changes. The bare "Station- Track N;" state is NOT a stop
+        // (trains carry it while approaching and departing at speed), so it never
+        // zeroes the speed; open doors do.
         const tNow = gisMs(d.time);
+        let jumped = false;
         if (tNow) {
           const last = tr.hist[tr.hist.length - 1];
           if (!last || tNow > last.t) {
-            if (last) {
-              const step = Metro.distM(last.lon, last.lat, d.lon, d.lat) / ((tNow - last.t) / 1000);
-              // Metrorail tops out near 75 mph (34 m/s); faster is the id jumping to a
-              // different consist (reassignment at a terminal), not motion: restart.
-              if (step > 40) tr.hist = [];
-            }
+            // A step far longer than any circuit is the id being reassigned to another
+            // consist (common at terminals): restart the history and do not glide there.
+            if (last && Metro.distM(last.lon, last.lat, d.lon, d.lat) > JUMP_M) { tr.hist = []; jumped = true; }
             tr.hist.push({ t: tNow, lon: d.lon, lat: d.lat });
-            while (tr.hist.length > 1 && tNow - tr.hist[0].t > 20000) tr.hist.shift();
-            // Measure against the newest fix that is at least 5 s old (or the oldest kept).
-            const older = tr.hist.filter((h) => tNow - h.t >= 5000);
-            const base = older.length ? older[older.length - 1] : tr.hist[0];
-            const dt = (tNow - base.t) / 1000;
-            if (dt >= 2) tr.speed = Metro.distM(base.lon, base.lat, d.lon, d.lat) / dt;
+            while (tr.hist.length > 1 && tNow - tr.hist[0].t > SPEED_WINDOW_MS) tr.hist.shift();
+            const moves = [];   // fixes at which the position changed, with the step length
+            for (let i = 1; i < tr.hist.length; i++) {
+              const m = Metro.distM(tr.hist[i - 1].lon, tr.hist[i - 1].lat, tr.hist[i].lon, tr.hist[i].lat);
+              if (m > 1) moves.push({ t: tr.hist[i].t, m });
+            }
+            tr.moves = moves.length;
+            // Each change is only seen at the next poll, so the interval between two of
+            // them is uncertain by a few seconds; a span of 25 s keeps that under ~20%.
+            if (moves.length >= 2 && moves[moves.length - 1].t - moves[0].t >= SPEED_MIN_SPAN_S * 1000) {
+              let path = 0;
+              for (let i = 1; i < moves.length; i++) path += moves[i].m;
+              tr.speedDt = (moves[moves.length - 1].t - moves[0].t) / 1000;
+              tr.speed = path / tr.speedDt;
+            } else if (moves.length >= 2) {
+              tr.speedDt = (tNow - tr.hist[0].t) / 1000;
+              tr.speed = null;   // moving, but not enough span yet for a number
+            } else {
+              tr.speedDt = (tNow - tr.hist[0].t) / 1000;
+              tr.speed = tr.speedDt >= SPEED_IDLE_S ? 0 : null;   // one or no change yet: standing, or still measuring
+            }
           }
           tr.fixAt = tNow;
         }
-        if (d.at && d.at.doors) tr.speed = 0;   // doors open: it is standing, whatever the last fixes said
+        if (d.at && d.at.doors) { tr.speed = 0; tr.speedDt = SPEED_IDLE_S; tr.moves = 0; }   // doors open: standing, whatever the fixes said
+        const hop = Metro.distM(d.lon, d.lat, tr.d.lon, tr.d.lat);
         tr.fx = cx; tr.fy = cy; tr.tx = x; tr.ty = y; tr.t0 = now; tr.gone = false;
+        if (jumped) { tr.fx = x; tr.fy = y; tr.dur = 0; }
+        else if (hop > 1 && tr.speed > 2) tr.dur = Math.max(1000, Math.min(15000, hop / tr.speed * 1000));
+        else tr.dur = 0;
         // TRACKLINE is the operational assignment and can flip for a poll or two while a
         // run is turned or reassigned; only adopt a new line after two consecutive polls.
         const key = (d.line || "") + "|" + d.lineName + "|" + d.revenue;
@@ -350,7 +380,11 @@
       tr.snap = snapTrain(d, x, y);
     }
     for (const [id, tr] of trains) if (!seen.has(id)) tr.gone = true;
-    feedNewest = Math.max(0, ...list.map((d) => gisMs(d.time)));
+    feedNewest = list.reduce((m, d) => Math.max(m, gisMs(d.time)), 0);
+    if (settings.follow && selectedId && trains.has(selectedId)) {
+      const f = trains.get(selectedId);
+      view.cx = f.tx; view.cy = f.ty; staticDirty = true;
+    }
     lastUpdate = new Date();
     const inService = list.filter((d) => d.revenue && d.lon != null).length;
     Metro.status("updated " + Metro.fmtTime(lastUpdate));
@@ -361,14 +395,27 @@
   }
 
   let feedNewest = 0;
-  function gisMs(t) { const ms = Date.parse(t || ""); return Number.isFinite(ms) ? ms : 0; }
+  // GIS DATE_TIME is "11/28/2026 3:29:33 PM" (Eastern). Only differences are used, so it
+  // is parsed as if UTC; an explicit parse avoids depending on Date.parse's handling of
+  // that format, which is engine specific.
+  const GIS_TIME = /^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{2}):(\d{2}) ([AP]M)$/i;
+  function gisMs(t) {
+    const m = GIS_TIME.exec(t || "");
+    if (!m) return 0;
+    let h = +m[4] % 12; if (m[7].toUpperCase() === "PM") h += 12;
+    return Date.UTC(+m[3], +m[1] - 1, +m[2], h, +m[5], +m[6]);
+  }
   function speedText(tr) {
     // A fix much older than the rest of the feed means this train's position is not
     // being updated; say so rather than reporting a speed from stale data.
     if (feedNewest && tr.fixAt && feedNewest - tr.fixAt > 12000) return "no position fix for " + Math.round((feedNewest - tr.fixAt) / 1000) + " s";
-    if (tr.speed == null) return null;
+    if (tr.speed == null) return "speed: measuring";
     const mph = tr.speed * 2.23694;
-    return mph < 1.5 ? "standing" : "~" + Math.round(mph) + " mph";
+    if (mph < 1.5) {
+      if (tr.d.at && tr.d.at.doors) return "standing";
+      return tr.moves === 1 ? "crawling (one circuit in " + Math.round(tr.speedDt) + " s)" : "no movement in " + Math.round(tr.speedDt) + " s";
+    }
+    return "~" + Math.round(Math.min(75, mph) / 5) * 5 + " mph (" + Math.round(tr.speedDt) + " s avg)";
   }
 
   // Official TrainPositions (developer API, with the key): circuit id, run number and
@@ -395,7 +442,7 @@
     return parts.join(" · ");
   }
 
-  // Distance from a point to a polyline, in metres; returns { d, frac } with frac along the path.
+  // Distance from a point to a polyline, in projected meters; returns { d, frac } with frac along the path.
   function distToPoly(pts, x, y) {
     let best = Infinity, bestFrac = 0, acc = 0, total = 0;
     for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
@@ -528,7 +575,7 @@
       const color = d.revenue && d.line ? Metro.LINES[d.line].color : NONREV;
       // body: long axis vertical (pointing up = heading)
       // One outline path: rounded body plus a nose. Stroked dark then white so the
-      // train separates from a track of the same colour and from any base map.
+      // train separates from a track of the same color and from any base map.
       const nose = Math.max(5, wid * 0.55), r = Math.min(wid / 2, 5);
       ctx.beginPath();
       ctx.moveTo(-wid / 2, -len / 2 + r);
@@ -566,21 +613,10 @@
     }
     ctx.restore();
   }
-  function roundRect(c, x, y, w, h, r) {
-    c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
-    c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
-    c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
-  }
-
   function frame(now) {
     requestAnimationFrame(frame);
-    if (settings.follow && selectedId && trains.has(selectedId)) {
-      const [x, y] = pos(trains.get(selectedId), now);
-      if (Math.abs(x - view.cx) > 0.01 || Math.abs(y - view.cy) > 0.01) { view.cx = x; view.cy = y; staticDirty = true; dirty = true; }
-    }
     let moving = false;
-    for (const tr of trains.values()) if (now - tr.t0 < ANIM_MS || tr.gone || tr.alpha < 1) { moving = true; break; }
+    for (const tr of trains.values()) if (now - tr.t0 < (tr.dur || ANIM_MS) || tr.gone || tr.alpha < 1) { moving = true; break; }
     if (!dirty && !moving && !staticDirty) return;
     if (staticDirty) drawStatic();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -601,7 +637,7 @@
     const pad = 40;
     const r = visibleRect();
     view.scale = Math.min((r.w - pad * 2) / (bbox[2] - bbox[0]), (r.h - pad * 2) / (bbox[3] - bbox[1]));
-    // put the system's centre at the centre of the visible rectangle, not of the whole canvas
+    // put the system's center at the center of the visible rectangle, not of the whole canvas
     view.cx = (bbox[0] + bbox[2]) / 2 + (W / 2 - (r.x + r.w / 2)) / view.scale;
     view.cy = (bbox[1] + bbox[3]) / 2 + (H / 2 - (r.y + r.h / 2)) / view.scale;
     staticDirty = true; dirty = true;
@@ -716,19 +752,24 @@
     else if (e.key === "Escape") select(null);
   });
 
-  window.addEventListener("resize", () => { resize(); if (!userMoved) fit(); });
-  if (window.ResizeObserver) new ResizeObserver(() => { resize(); if (!userMoved) fit(); }).observe(main);
+  const onResize = () => { resize(); if (!userMoved) fit(); };
+  if (window.ResizeObserver) new ResizeObserver(onResize).observe(main);
+  else window.addEventListener("resize", onResize);
 
   // ---------- start ----------
   resize();
   Metro.status("loading track model…");
   loadStatic().then(() => {
-    fit();
+    // ?station=CODE (from the stations page) opens on that station at a legible zoom;
+    // it is a one-off view, not a saved setting.
+    const focus = Metro.station(new URLSearchParams(location.search).get("station") || "");
+    if (focus) { const [x, y] = Metro.toMerc(focus.x, focus.y); setView({ cx: x, cy: y, scale: 0.3 }); }
+    else fit();
     requestAnimationFrame(frame);
     Metro.poll(update, POLL_MS);
     Metro.poll(updateOfficial, 10000);
   }).catch((e) => Metro.status("could not load track data: " + e.message, true));
 
-  // MetroMap.setView({ cx, cy, scale }) recentres (cx/cy from Metro.toMerc); fit() refits to the visible area.
+  // MetroMap.setView({ cx, cy, scale }) recenters (cx/cy from Metro.toMerc); fit() refits to the visible area.
   window.MetroMap = { view, trains, segs, settings, tiles, fit, setView, redraw, select, update };
 })();

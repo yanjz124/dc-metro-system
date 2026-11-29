@@ -120,9 +120,12 @@ Windows, which differs in small details.
   to stations by position; departures from the NextBus predictions endpoint,
   one call per bay every 30 s; approaching buses from the GIS bus layer, which is
   the least reliable feed here.
-- **Dwell & headways.** A state machine over the GIS `DESCRIPTION` field
-  (arrival, stopped, doors open, doors closed, departure) per train, persisted
-  to IndexedDB. Only records while the tab is open. Export to CSV.
+- **Dwell & headways.** A state machine per train over the GIS `DESCRIPTION`
+  field and position: entered station limits, stopped (only on evidence: doors
+  open or no movement between fixes), doors open, doors closed, left station
+  limits. Dwell is doors open to closed; "time in limits" is entry to exit and
+  includes the approach and pull-out. Persisted to IndexedDB, records only
+  while the tab is open, exports to CSV.
 - **Stations.** Platform polygons, entrances and bus bays from GIS; a plan
   drawn in SVG; links into the live pages.
 

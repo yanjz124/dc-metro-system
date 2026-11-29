@@ -1,5 +1,8 @@
 /* Dwell & headways: polls the GIS train layer every 4 s, runs it through recorder.js,
-   persists events and intervals in IndexedDB (localStorage fallback) and renders tables. */
+   persists events and intervals in IndexedDB (localStorage fallback) and renders tables.
+   The aggregate tables are rebuilt once per poll that produced records; only the live
+   table and its timers tick every second. Counts are kept incrementally so the ticking
+   never scans the record store. */
 (function () {
   "use strict";
 
@@ -91,7 +94,8 @@
   const rec = Recorder.create({ resolve, codesOf });
 
   // ---------- state ----------
-  let records = [];          // everything loaded + recorded (events and intervals)
+  let records = [];          // everything loaded + recorded (events and intervals), in time order
+  let eventCount = 0, intervalCount = 0;   // kept incrementally; renderRun ticks every second
   let recording = true;
   let sessionStart = Date.now(), sessionAccum = 0, previousTotal = 0;
   let stationFilter = "";
@@ -118,7 +122,7 @@
   document.getElementById("clearBtn").addEventListener("click", async () => {
     if (!confirm("Delete all recorded events and intervals from this browser? This cannot be undone.")) return;
     await store.clear();
-    records = []; previousTotal = 0; sessionAccum = 0; sessionStart = Date.now();
+    records = []; eventCount = intervalCount = 0; previousTotal = 0; sessionAccum = 0; sessionStart = Date.now();
     rec.reset();
     renderTables(); renderLive(); renderRun();
   });
@@ -142,12 +146,13 @@
     lastGood = now;
     const fresh = r.events.map((e) => Object.assign({ rec: "event" }, e)).concat(r.intervals.map((i) => Object.assign({ rec: "interval" }, i)));
     if (fresh.length) {
-      records = records.concat(fresh);
-      store.add(fresh).then(() => { if (pollCount % 50 === 0) store.trim(); }).catch(() => {});
+      for (const f of fresh) { records.push(f); if (f.rec === "event") eventCount++; else intervalCount++; }
+      store.add(fresh).then(() => { if (pollCount % 50 === 0) store.trim(); }).catch((e) => Metro.status("could not save: " + e.message, true));
       renderTables();
     }
-    Metro.status(trains.length + " trains · " + rec.live(now).length + " at platforms · " + Metro.fmtTime(new Date(now)) + (store.local ? " · localStorage" : ""), false);
-    renderLive();
+    const live = rec.live(now);
+    Metro.status(trains.length + " trains · " + live.length + " in station limits · " + Metro.fmtTime(new Date(now)) + (store.local ? " · localStorage" : ""), false);
+    renderLive(live);
     if (pollCount % 8 === 0) saveRuntime();
   }
 
@@ -186,20 +191,21 @@
   function renderRun() {
     const total = previousTotal + runtimeMs();
     $("runinfo").innerHTML = "Recorder <b>" + (recording ? "running" : "paused") + "</b>: " + fmtDur(runtimeMs()) + " this session, " +
-      fmtDur(total) + " in total across sessions · " + records.filter((r) => r.rec === "event").length + " events, " +
-      records.filter((r) => r.rec === "interval").length + " intervals stored" + (staleCount ? " · " + staleCount + " stale polls skipped" : "") + ".";
+      fmtDur(total) + " in total across sessions · " + eventCount + " events, " + intervalCount + " intervals stored" +
+      (staleCount ? " · " + staleCount + " stale polls skipped" : "") + ".";
   }
 
-  function renderLive() {
+  const STATE_TAG = { "doors open": "open", standing: "stand", leaving: "moving", moving: "moving", "in limits": "" };
+  function renderLive(live) {
     const now = Date.now();
-    const live = rec.live(now).filter((l) => matchesFilter({ station: l.station })).sort((a, b) => a.stationName.localeCompare(b.stationName) || a.track.localeCompare(b.track));
+    live = (live || rec.live(now)).filter((l) => matchesFilter({ station: l.station })).sort((a, b) => a.stationName.localeCompare(b.stationName) || String(a.track).localeCompare(String(b.track)));
     const tb = $("live").querySelector("tbody");
     tb.innerHTML = live.map((l) => {
-      const state = l.doorsOpen ? '<span class="tag open">doors open ' + Metro.esc(l.doorSide) + "</span>" : l.stopped ? '<span class="tag">stopped</span>' : '<span class="tag moving">moving</span>';
+      const state = '<span class="tag ' + STATE_TAG[l.state] + '">' + Metro.esc(l.state === "doors open" ? "doors open " + l.doorSide : l.state) + "</span>";
       return "<tr>" +
         "<td>" + Metro.lineBadge(l.line) + "</td><td>" + Metro.esc(l.cars) + "</td><td>" + Metro.esc(l.stationName) + "</td><td>" + Metro.esc(l.track) + "</td>" +
         "<td>" + Metro.esc(l.dest ? Metro.stationName(l.dest) : (l.destName || "")) + "</td><td>" + state + (l.everOpened && !l.doorsOpen ? '<span class="tag">boarded</span>' : "") + "</td>" +
-        '<td class="num">' + fmtDur(l.platformMs) + '</td><td class="num">' + (l.doorsOpen ? fmtDur(l.doorsMs) : "") + "</td></tr>";
+        '<td class="num">' + (l.entryInferred ? "≥ " : "") + fmtDur(now - l.arrivedAt) + '</td><td class="num">' + (l.doorsOpen ? fmtDur(now - l.doorsOpenAt) : "") + "</td></tr>";
     }).join("");
     $("liveEmpty").style.display = live.length ? "none" : "";
     $("liveCount").textContent = live.length ? live.length + " train" + (live.length === 1 ? "" : "s") : "";
@@ -251,6 +257,11 @@
       { key: "median", label: "Median", num: true, fmt: fmtMin }, { key: "min", label: "Min", num: true, fmt: fmtMin }, { key: "max", label: "Max", num: true, fmt: fmtMin }, { key: "last", label: "Last", num: true, fmt: fmtMin },
     ], group("headway", (r) => r.station + "|" + r.track + "|" + r.line), "n");
 
+    table("limits", [
+      { key: "stationName", label: "Station" }, { key: "track", label: "Track" }, { key: "n", label: "N", num: true, fmt: nFmt },
+      { key: "median", label: "Median", num: true, fmt: dur }, { key: "p90", label: "P90", num: true, fmt: dur }, { key: "max", label: "Max", num: true, fmt: dur }, { key: "last", label: "Last", num: true, fmt: dur },
+    ], group("limits", (r) => r.station + "|" + r.track), "n");
+
     table("layover", [
       { key: "stationName", label: "Terminal" }, { key: "track", label: "Track" }, { key: "line", label: "Line", fmt: (v) => Metro.lineBadge(v) }, { key: "n", label: "N", num: true, fmt: nFmt },
       { key: "median", label: "Median", num: true, fmt: dur }, { key: "max", label: "Max", num: true, fmt: dur }, { key: "last", label: "Last", num: true, fmt: dur },
@@ -260,29 +271,30 @@
     const byLine = {};
     for (const r of records) {
       if (!matchesFilter(r)) continue;
-      const L = byLine[r.line] || (byLine[r.line] = { line: r.line, trains: new Set(), dwell: [], headway: [], platform: [] });
+      const L = byLine[r.line] || (byLine[r.line] = { line: r.line, trains: new Set(), dwell: [], headway: [], limits: [] });
       L.trains.add(r.trainId);
       if (r.rec === "interval" && L[r.kind]) L[r.kind].push(r.ms);
     }
     table("lines", [
       { key: "line", label: "Line", fmt: (v) => Metro.lineBadge(v) }, { key: "trains", label: "Trains seen", num: true },
       { key: "dwellN", label: "Dwells", num: true }, { key: "dwellMed", label: "Median dwell", num: true, fmt: dur },
-      { key: "platMed", label: "Median platform time", num: true, fmt: dur },
+      { key: "limMed", label: "Median time in limits", num: true, fmt: dur },
       { key: "hwN", label: "Headways", num: true }, { key: "hwMed", label: "Median headway", num: true, fmt: fmtMin },
-    ], Object.values(byLine).map((L) => ({ line: L.line, trains: L.trains.size, dwellN: L.dwell.length, dwellMed: quant(L.dwell, 0.5), platMed: quant(L.platform, 0.5), hwN: L.headway.length, hwMed: quant(L.headway, 0.5) })), "trains");
+    ], Object.values(byLine).map((L) => ({ line: L.line, trains: L.trains.size, dwellN: L.dwell.length, dwellMed: quant(L.dwell, 0.5), limMed: quant(L.limits, 0.5), hwN: L.headway.length, hwMed: quant(L.headway, 0.5) })), "trains");
 
     // recent events
     const ev = records.filter((r) => r.rec === "event" && matchesFilter(r)).slice(-40).reverse();
     $("recent").innerHTML = ev.map((e) => {
       const t = new Date(e.ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
-      let what = e.kind.replace("_", " ");
+      let what = { in_limits: "entered station limits", stopped: "stopped", doors_open: "doors open", doors_close: "doors closed", departure: "left station limits" }[e.kind] || e.kind;
       if (e.kind === "doors_open") what += " " + (e.side || "") + (e.manual ? " (manual)" : "");
-      if (e.inferred) what += " (inferred)";
+      if (e.kind === "stopped" && e.evidence) what += " (" + e.evidence + ")";
+      if (e.inferred) what += e.kind === "in_limits" ? " (already there when recording started)" : " (inferred)";
       if (e.vanished) what += " (left feed)";
       return "<li>" + t + " · " + Metro.lineBadge(e.line) + " " + Metro.esc(e.cars) + " to " + Metro.esc(e.dest ? Metro.stationName(e.dest) : (e.destName || "?")) +
         " · <b>" + Metro.esc(stationLabel(e.station)) + "</b> " + Metro.esc(e.track) + " · " + Metro.esc(what) + "</li>";
     }).join("");
-    $("eventCount").textContent = records.filter((r) => r.rec === "event").length + " events";
+    $("eventCount").textContent = eventCount + " events";
     renderRun();
   }
 
@@ -301,8 +313,8 @@
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     const ev = records.filter((r) => r.rec === "event");
     const iv = records.filter((r) => r.rec === "interval");
-    download("metro-events-" + stamp + ".csv", csv(ev, ["time", "ts", "gisTime", "kind", "trainId", "line", "cars", "station", "stationName", "track", "dest", "destName", "side", "manual", "moving", "inferred", "vanished"]));
-    download("metro-intervals-" + stamp + ".csv", csv(iv, ["time", "ts", "kind", "ms", "trainId", "prevTrainId", "line", "cars", "station", "stationName", "track", "dest", "everOpened", "inferred"]));
+    download("metro-events-" + stamp + ".csv", csv(ev, ["time", "ts", "gisTime", "kind", "trainId", "line", "cars", "station", "stationName", "track", "dest", "destName", "side", "manual", "evidence", "inferred", "vanished"]));
+    download("metro-intervals-" + stamp + ".csv", csv(iv, ["time", "ts", "kind", "ms", "trainId", "prevTrainId", "line", "cars", "station", "stationName", "track", "dest", "everOpened", "stood", "inferred"]));
   }
 
   // ---------- boot ----------
@@ -310,6 +322,14 @@
     await store.open();
     try { records = await store.all(); } catch (_) { records = []; }
     records.sort((a, b) => a.ts - b.ts);
+    for (const r of records) {
+      // records written before the station-limits rework used these names
+      if (r.kind === "platform") r.kind = "limits";
+      if (r.kind === "arrival") r.kind = "in_limits";
+      if (r.rec === "event") eventCount++; else intervalCount++;
+    }
+    // Remember the last door opening per station/track/line so the first headway after a reload is not lost.
+    rec.seedOpens(records.filter((r) => r.rec === "event" && r.kind === "doors_open"));
     previousTotal = await store.getMeta("totalMs", 0);
     renderTables(); renderLive();
     poller = Metro.poll(pollOnce, POLL_MS);

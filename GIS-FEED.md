@@ -102,7 +102,8 @@ dependency.
 - `/board/` (`board/gis.js`): door-state cue, trains within 300 m of the station.
 - `/map/`: the whole train layer every 3 s on the simplified track model in `data/tracks.json`.
 - `/diagram/`: joins the layer to the official TrainPositions on `ITT` = `TrainId` for door state.
-- `/stats/`: the whole layer every 4 s, turned into door open/close events.
+- `/stats/`: the whole layer every 4 s, turned into station-limits entry/exit,
+  stop (doors open or no movement between fixes), and door open/close events.
 - `/bus/`: the bus layer within 1.2 km of a station every 10 s.
 - `/stations/`: platforms, entrances and station-area bus stops, exported once into `data/`.
 

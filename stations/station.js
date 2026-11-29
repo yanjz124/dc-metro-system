@@ -107,7 +107,7 @@
       '<div class="card"><h2>Entrances</h2>' + entranceTable(ents) +
       (bays.length ? '<h2 style="margin-top:16px">Bus bays</h2><p class="muted" style="margin:0;font-size:14px">' + bays.slice().sort((a, b) => bayKey(a.bay).localeCompare(bayKey(b.bay))).map((b) => Metro.esc(bayName(b.bay, b.id))).join(" · ") + "</p>" : "") +
       "</div></div></div>";
-    drawPlan(st, plats, ents, planBays);
+    drawPlan(st, plats, ents, planBays, bays);
   }
 
   function entranceTable(ents) {
@@ -120,7 +120,9 @@
   }
 
   // Plan: platform polygons, entrances numbered, bus bays, station point. Equirectangular, meters, north up.
-  function drawPlan(st, plats, ents, bays) {
+  function drawPlan(st, plats, ents, bays, allBays) {
+    const planBays = bays;
+    bays = allBays || bays;
     const svg = $("plan");
     const pts = [];
     for (const p of plats) for (const r of p.rings) for (const q of r) pts.push(q);

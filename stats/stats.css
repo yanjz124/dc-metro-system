@@ -17,6 +17,7 @@ table.data tr.inferred td { color: var(--muted); }
 .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 3px; background: #1c2c5a; color: var(--muted); margin-left: 6px; }
 .tag.open { background: #0d5a2a; color: #9ff7bf; }
 .tag.moving { background: #5a4a0d; color: #ffe08a; }
+.tag.stand { background: #1d3a6e; color: #cfe0ff; }
 .tag.rec { background: #5a0d0d; color: #ffb3b3; }
 header.topbar select { padding: 4px 6px; font-size: 13px; }
 header.topbar button.on { background: #c8201f; }

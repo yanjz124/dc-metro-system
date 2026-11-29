@@ -12,21 +12,23 @@
 <main class="content">
   <p class="notice">
     <b>Records only while this tab is open.</b> Every 4 seconds it reads WMATA's live train layer, which says when a train is
-    standing at a platform and whether its doors are open, and turns that into dwell times (doors open to doors closed),
-    platform times (arrival to departure), headways (door-open to door-open on the same track) and terminal layovers.
-    WMATA does not publish any of these. Everything is kept in this browser only.
-    A median needs a handful of trains before it means anything, and an interval marked <i>inferred</i> had its end
-    guessed because a poll missed the closing state. A 4 s poll adds up to ±4 s of error to every interval.
+    within a station's limits and whether its doors are open, and turns that into dwell times (doors open to doors closed),
+    time in station limits (entry to exit, which includes the approach and the pull-out), headways (door-open to door-open
+    on the same track) and terminal layovers. WMATA does not publish any of these. Everything is kept in this browser only.
+    A train is only called <i>standing</i> when its doors are open or its position stops changing between fixes; the
+    feed's bare "at station" state is carried while trains approach at speed. A median needs a handful of trains before
+    it means anything, and an interval marked <i>inferred</i> had its start or end guessed because a poll missed a state
+    or the recorder started while the train was already there. A 4 s poll adds up to ±4 s of error to every interval.
     <span id="runinfo"></span>
   </p>
 
   <div class="grid">
     <section class="card wide">
-      <h2>At platforms now <small id="liveCount"></small></h2>
+      <h2>In station limits now <small id="liveCount"></small></h2>
       <div class="wrap"><table class="data" id="live"><thead><tr>
-        <th>Line</th><th>Cars</th><th>Station</th><th>Track</th><th>Destination</th><th>State</th><th class="num">On platform</th><th class="num">Doors open</th>
+        <th>Line</th><th>Cars</th><th>Station</th><th>Track</th><th>Destination</th><th>State</th><th class="num">In limits</th><th class="num">Doors open</th>
       </tr></thead><tbody></tbody></table></div>
-      <div class="empty" id="liveEmpty">No train at a platform (or the recorder is paused).</div>
+      <div class="empty" id="liveEmpty">No train within a station's limits (or the recorder is paused).</div>
     </section>
 
     <section class="card">
@@ -40,7 +42,12 @@
     </section>
 
     <section class="card">
-      <h2>Terminal layovers <small>platform time at the train's own terminal</small></h2>
+      <h2>Time in station limits <small>entry to exit, approach and pull-out included</small></h2>
+      <div class="wrap"><table class="data sortable" id="limits"></table></div>
+    </section>
+
+    <section class="card">
+      <h2>Terminal layovers <small>time in limits at the train's own terminal</small></h2>
       <div class="wrap"><table class="data sortable" id="layover"></table></div>
     </section>
 
