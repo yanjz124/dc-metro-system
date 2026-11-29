@@ -24,6 +24,9 @@
   if (!/^(none|esri|osm)$/.test(settings.basemap)) settings.basemap = "osm";
   // Settings saved before the base map became the default still hold "none"; apply the new default once.
   if (!stored.v2) { settings.basemap = "osm"; settings.v2 = true; }
+  // Settings saved by an older version may lack a line; an absent entry shows as "on", so store it that way
+  // (otherwise the first click on such a chip flips undefined -> true and appears to do nothing).
+  for (const code of Object.keys(Metro.LINES)) settings.lines[code] = settings.lines[code] !== false;
   const NONREV = "#b04cf0";   // non-revenue trains: violet, nothing like the Silver Line gray
   function badge(d) { return d.revenue && d.line ? Metro.lineBadge(d.line) : '<span class="ln NR">NR</span>'; }
   function persist() { localStorage.setItem("metroMap", JSON.stringify(settings)); }
@@ -64,8 +67,7 @@
     $(id).checked = !!settings[key];
     $(id).addEventListener("change", () => {
       settings[key] = $(id).checked; persist(); refreshLists();
-      if (key === "follow" && settings.follow && selectedId && trains.has(selectedId)) { const f = trains.get(selectedId); view.cx = f.tx; view.cy = f.ty; }
-      staticDirty = true; dirty = true;
+      staticDirty = true; dirty = true;   // follow itself recenters in frame()
     });
   }
   $("basemap").value = settings.basemap;
@@ -155,6 +157,15 @@
     for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
     c.stroke();
   }
+  // Same for a polyline in projected meters: projects inline, no per-segment array per frame
+  // (the static layer is redrawn on every pan step, 1,300 segments each time).
+  function strokeProj(c, pts) {
+    const k = view.scale, ox = W / 2 - view.cx * k, oy = H / 2 - view.cy * k;
+    c.beginPath();
+    c.moveTo(pts[0][0] * k + ox, pts[0][1] * k + oy);
+    for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0] * k + ox, pts[i][1] * k + oy);
+    c.stroke();
+  }
   function visible(b, pad) {
     const [x0, y0] = toScreen(b[0], b[1]), [x1, y1] = toScreen(b[2], b[3]);
     return x1 >= -pad && x0 <= W + pad && y1 >= -pad && y0 <= H + pad;
@@ -162,7 +173,9 @@
 
   function drawStatic() {
     if (!staticLayer) staticLayer = document.createElement("canvas");
-    staticLayer.width = canvas.width; staticLayer.height = canvas.height;
+    // Resizing a canvas reallocates its bitmap; only do that when the size really changed
+    // (this runs on every pan and zoom step, and on every tile load).
+    if (staticLayer.width !== canvas.width || staticLayer.height !== canvas.height) { staticLayer.width = canvas.width; staticLayer.height = canvas.height; }
     const c = staticLayer.getContext("2d");
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, W, H);
@@ -176,22 +189,22 @@
     // yards first (under everything)
     if (settings.yards) {
       c.strokeStyle = "#2a3a66"; c.lineWidth = wY;
-      for (const s of segs) if (s.kind === "yard" && visible(s.bbox, 20)) strokePts(c, s.pts.map(([x, y]) => toScreen(x, y)));
+      for (const s of segs) if (s.kind === "yard" && visible(s.bbox, 20)) strokeProj(c, s.pts);
     }
     c.strokeStyle = "#6c7aa3"; c.lineWidth = wX;
-    for (const s of segs) if (s.kind === "xover" && visible(s.bbox, 20)) strokePts(c, s.pts.map(([x, y]) => toScreen(x, y)));
+    for (const s of segs) if (s.kind === "xover" && visible(s.bbox, 20)) strokeProj(c, s.pts);
 
     // Main tracks are drawn a little subdued so the trains (full color, white outline) read on top.
     c.globalAlpha = 0.62;
 
     for (const s of segs) {
       if (s.kind !== "main" || !visible(s.bbox, 40)) continue;
-      const pts = s.pts.map(([x, y]) => toScreen(x, y));
       const cols = s.colors.length ? s.colors : ["NA"];
       if (cols.length === 1) {
         c.strokeStyle = cols[0] === "NA" ? "#8a93a8" : Metro.LINES[cols[0]].color; c.lineWidth = wMain;
-        strokePts(c, pts);
+        strokeProj(c, s.pts);
       } else {
+        const pts = s.pts.map(([x, y]) => toScreen(x, y));
         const w = Math.max(1.5, wMain * 0.6);
         const step = w * 1.05;
         cols.forEach((code, i) => {
@@ -241,18 +254,31 @@
     if (src === "esri") return "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/" + z + "/" + y + "/" + x;
     return "https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png";
   }
+  const TILE_RETRY_MS = 30000;      // a tile that failed to load (network blip, 429) is asked for again after this
   function getTile(src, z, x, y) {
     const key = src + "/" + z + "/" + x + "/" + y;
     let img = tiles.get(key);
-    if (img) return img;
+    if (img) {
+      if (img.failed && Date.now() - img.failed > TILE_RETRY_MS) { tiles.delete(key); img = null; }
+      else { tiles.delete(key); tiles.set(key, img); return img; }   // re-insert: eviction is oldest-used first, not oldest-loaded
+    }
     img = new Image();
     img.decoding = "async";
     img.onload = () => { img.ok = true; staticDirty = true; dirty = true; };   // the next frame redraws from the cache for the current view
-    img.onerror = () => { img.failed = true; };
+    img.onerror = () => { img.failed = Date.now(); };
     img.src = tileUrl(src, z, x, y);
     tiles.set(key, img);
     while (tiles.size > TILE_CAP) { const k = tiles.keys().next().value; tiles.delete(k); }
     return img;
+  }
+  // A loaded ancestor of tile z/x/y (cache only, nothing is fetched): drawn scaled up while
+  // the real tile is still loading, so zooming does not flash to a blank map.
+  function parentTile(src, z, x, y) {
+    for (let dz = 1; dz <= 3 && z - dz >= 0; dz++) {
+      const p = tiles.get(src + "/" + (z - dz) + "/" + (x >> dz) + "/" + (y >> dz));
+      if (p && p.ok) return { img: p, dz };
+    }
+    return null;
   }
   function drawTiles(c) {
     const src = settings.basemap;
@@ -270,10 +296,14 @@
     for (let x = xa; x <= xb; x++) {
       for (let y = ya; y <= yb; y++) {
         const img = getTile(src, z, x, y);
-        if (!img.ok) continue;
         const px = x / n * WORLD - WORLD / 2, py = y / n * WORLD - WORLD / 2;
         const [sx, sy] = toScreen(px, py);
-        c.drawImage(img, sx, sy, size + 0.6, size + 0.6);
+        if (img.ok) { c.drawImage(img, sx, sy, size + 0.6, size + 0.6); continue; }
+        const p = parentTile(src, z, x, y);
+        if (p) {
+          const f = 1 << p.dz, tw = p.img.naturalWidth / f, th = p.img.naturalHeight / f;
+          c.drawImage(p.img, (x % f) * tw, (y % f) * th, tw, th, sx, sy, size + 0.6, size + 0.6);
+        }
       }
     }
     c.fillStyle = src === "esri" ? "rgba(6,26,72,0.45)" : "rgba(6,26,72,0.72)";
@@ -285,6 +315,7 @@
   let lastUpdate = null;
   let selectedId = null;
   let hoverId = null;
+  let lastPointer = null;     // last hover position, so the tooltip can be refreshed after a poll
 
   // The feed's positions step from track circuit to track circuit (150-200 m) and
   // then sit still for a few fixes, so each new position is glided to over the time
@@ -330,13 +361,15 @@
         // (trains carry it while approaching and departing at speed), so it never
         // zeroes the speed; open doors do.
         const tNow = gisMs(d.time);
-        let jumped = false;
+        // A step far longer than any circuit is the id being reassigned to another consist
+        // (common at terminals, and when an id comes back while its marker is still fading
+        // out): restart the history and do not glide there.
+        const hop = Metro.distM(d.lon, d.lat, tr.d.lon, tr.d.lat);
+        let jumped = hop > JUMP_M;
+        if (jumped) tr.hist = [];
         if (tNow) {
           const last = tr.hist[tr.hist.length - 1];
           if (!last || tNow > last.t) {
-            // A step far longer than any circuit is the id being reassigned to another
-            // consist (common at terminals): restart the history and do not glide there.
-            if (last && Metro.distM(last.lon, last.lat, d.lon, d.lat) > JUMP_M) { tr.hist = []; jumped = true; }
             tr.hist.push({ t: tNow, lon: d.lon, lat: d.lat });
             while (tr.hist.length > 1 && tNow - tr.hist[0].t > SPEED_WINDOW_MS) tr.hist.shift();
             const moves = [];   // fixes at which the position changed, with the step length
@@ -363,7 +396,6 @@
           tr.fixAt = tNow;
         }
         if (d.at && d.at.doors) { tr.speed = 0; tr.speedDt = SPEED_IDLE_S; tr.moves = 0; }   // doors open: standing, whatever the fixes said
-        const hop = Metro.distM(d.lon, d.lat, tr.d.lon, tr.d.lat);
         tr.fx = cx; tr.fy = cy; tr.tx = x; tr.ty = y; tr.t0 = now; tr.gone = false;
         if (jumped) { tr.fx = x; tr.fy = y; tr.dur = 0; }
         else if (hop > 1 && tr.speed > 2) tr.dur = Math.max(1000, Math.min(15000, hop / tr.speed * 1000));
@@ -381,16 +413,13 @@
     }
     for (const [id, tr] of trains) if (!seen.has(id)) tr.gone = true;
     feedNewest = list.reduce((m, d) => Math.max(m, gisMs(d.time)), 0);
-    if (settings.follow && selectedId && trains.has(selectedId)) {
-      const f = trains.get(selectedId);
-      view.cx = f.tx; view.cy = f.ty; staticDirty = true;
-    }
     lastUpdate = new Date();
     const inService = list.filter((d) => d.revenue && d.lon != null).length;
     Metro.status("updated " + Metro.fmtTime(lastUpdate));
     $("trainCount").textContent = inService + " trains in service";
     refreshLists();
     if (selectedId && trains.has(selectedId)) showSelected();
+    if (hoverId && lastPointer) hover(lastPointer[0], lastPointer[1]);   // the tooltip shows this poll's state, not the last one's
     dirty = true;
   }
 
@@ -511,7 +540,7 @@
       if (d.at && d.at.doors) doors.push(tr);
     }
     $("counts").innerHTML = Object.keys(Metro.LINES).map((l) => Metro.lineBadge(l) + " " + (counts[l] || 0)).join(" &nbsp; ");
-    const item = (tr, extra) => '<li data-id="' + Metro.esc(tr.d.id) + '">' + badge(tr.d) + " " + Metro.esc(tr.d.cars) + " cars to " + Metro.esc(tr.d.destName || "no passengers") +
+    const item = (tr, extra) => '<li data-id="' + Metro.esc(tr.d.id) + '">' + badge(tr.d) + " " + Metro.esc(tr.d.cars || "?") + " cars to " + Metro.esc(tr.d.destName || "no passengers") +
       '<span class="muted">' + Metro.esc(extra) + "</span></li>";
     $("offMain").innerHTML = off.length ? off.map((tr) => item(tr, whereText(tr))).join("") : '<li class="muted">none</li>';
     $("doorsOpen").innerHTML = doors.length ? doors.map((tr) => item(tr, doorText(tr.d))).join("") : '<li class="muted">none</li>';
@@ -538,7 +567,7 @@
     const rows = [
       ["Line", (d.line ? Metro.lineBadge(d.line) + " " + Metro.esc(d.lineName) : Metro.esc(d.lineName || "non-revenue")) +
         (tr.pending ? ' <span class="muted">(feed now says ' + Metro.esc(d.reportedLine) + ")</span>" : "")],
-      ["Cars", Metro.esc(d.cars)],
+      ["Cars", Metro.esc(d.cars || "?")],
       ["Destination", Metro.esc(d.destName || "no passengers") + (d.dest ? " (" + Metro.esc(d.dest) + ")" : "")],
       ["Track", Metro.esc(d.track || "?") + (d.dir ? ", direction " + Metro.esc(d.dir) : "")],
       ["State", Metro.esc(doorText(d))],
@@ -561,6 +590,9 @@
       if (tr.gone) { tr.alpha -= 0.04; if (tr.alpha <= 0) { trains.delete(id); if (selectedId === id) select(null); continue; } }
       else if (tr.alpha < 1) tr.alpha = Math.min(1, tr.alpha + 0.06);
       const d = tr.d;
+      // A train that is filtered out or off screen must not keep the screen position it
+      // had when it was last drawn: hitTest would still find it there.
+      tr.sx = tr.sy = null;
       if (!lineOk(d)) continue;
       const [x, y] = pos(tr, now);
       const [sx, sy] = toScreen(x, y);
@@ -605,7 +637,7 @@
         ctx.font = "700 11px Helvetica Neue, Helvetica, Arial, sans-serif";
         ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.globalAlpha = tr.alpha;
-        ctx.fillStyle = d.line === "YL" || d.line === "SV" ? "#000" : "#fff";
+        ctx.fillStyle = color === Metro.LINES.YL.color || color === Metro.LINES.SV.color ? "#000" : "#fff";   // dark digit on the two light bodies only (a violet non-revenue body gets white)
         ctx.fillText(String(d.cars || ""), sx, sy);
         ctx.globalAlpha = 1;
       }
@@ -617,6 +649,13 @@
     requestAnimationFrame(frame);
     let moving = false;
     for (const tr of trains.values()) if (now - tr.t0 < (tr.dur || ANIM_MS) || tr.gone || tr.alpha < 1) { moving = true; break; }
+    // Follow: keep the selected train's current (glided) position at the center, so the
+    // view moves with it instead of jumping to each new fix ahead of the marker.
+    if (settings.follow && selectedId && trains.has(selectedId)) {
+      const f = trains.get(selectedId);
+      const [fx, fy] = pos(f, now);
+      if (fx !== view.cx || fy !== view.cy) { view.cx = fx; view.cy = fy; userMoved = true; staticDirty = true; }
+    }
     if (!dirty && !moving && !staticDirty) return;
     if (staticDirty) drawStatic();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -636,7 +675,8 @@
     if (!bbox) return;
     const pad = 40;
     const r = visibleRect();
-    view.scale = Math.min((r.w - pad * 2) / (bbox[2] - bbox[0]), (r.h - pad * 2) / (bbox[3] - bbox[1]));
+    // clamp like setView: a window narrower than the padding would otherwise give a negative scale
+    view.scale = Math.max(0.003, Math.min(3, Math.min((r.w - pad * 2) / (bbox[2] - bbox[0]), (r.h - pad * 2) / (bbox[3] - bbox[1]))));
     // put the system's center at the center of the visible rectangle, not of the whole canvas
     view.cx = (bbox[0] + bbox[2]) / 2 + (W / 2 - (r.x + r.w / 2)) / view.scale;
     view.cy = (bbox[1] + bbox[3]) / 2 + (H / 2 - (r.y + r.h / 2)) / view.scale;
@@ -667,7 +707,12 @@
     else document.documentElement.requestFullscreen().catch(() => {});
   }
 
-  canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(Math.pow(1.0015, -e.deltaY), e.offsetX, e.offsetY); }, { passive: false });
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    // Firefox reports wheel steps in lines (deltaMode 1, about 3 per notch), not pixels
+    const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * H : e.deltaY;
+    zoomAt(Math.pow(1.0015, -dy), e.offsetX, e.offsetY);
+  }, { passive: false });
   canvas.addEventListener("dblclick", (e) => zoomAt(2, e.offsetX, e.offsetY));
 
   const pointers = new Map();
@@ -698,6 +743,7 @@
       staticDirty = true; dirty = true;
       return;
     }
+    lastPointer = [e.offsetX, e.offsetY];
     hover(e.offsetX, e.offsetY);
   });
   const endPointer = (e) => {
@@ -711,7 +757,7 @@
   };
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", endPointer);
-  canvas.addEventListener("pointerleave", () => { if (!dragStart) { hoverId = null; tip.hidden = true; canvas.classList.remove("hover"); dirty = true; } });
+  canvas.addEventListener("pointerleave", () => { lastPointer = null; if (!dragStart) { hoverId = null; tip.hidden = true; canvas.classList.remove("hover"); dirty = true; } });
 
   function hitTest(sx, sy) {
     let best = null, bd = Infinity;
@@ -739,12 +785,13 @@
       m("GIS " + (d.time || "").replace(/^\S+\s/, ""));
     tip.hidden = false;
     const tw = tip.offsetWidth, th = tip.offsetHeight;
-    tip.style.left = Math.min(W - tw - 8, sx + 14) + "px";
+    tip.style.left = Math.max(4, Math.min(W - tw - 8, sx + 14)) + "px";
     tip.style.top = Math.max(4, Math.min(H - th - 8, sy - th / 2)) + "px";
   }
 
   document.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave ctrl+F (find), ctrl+plus (browser zoom) and friends alone
     if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFullscreen(); }
     else if (e.key === "+" || e.key === "=") zoomAt(1.5, W / 2, H / 2);
     else if (e.key === "-" || e.key === "_") zoomAt(1 / 1.5, W / 2, H / 2);

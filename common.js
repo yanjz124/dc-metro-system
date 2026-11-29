@@ -44,7 +44,7 @@ const Metro = (() => {
         // WMATA's gateway answers 429 with {"message":"Rate limit is exceeded. Try again in N seconds."}
         // and 401 with {"message":"Access denied due to invalid subscription key..."}; use that text.
         let msg = r.status === 429 ? "rate limit exceeded (shared demo key is busy)" : r.status + " " + r.statusText;
-        try { const body = await r.json(); if (body && body.message) msg = body.message; } catch (_) {}
+        try { const body = await r.json(); if (body && (body.message || body.Message)) msg = body.message || body.Message; } catch (_) {}
         const err = new Error(msg); err.status = r.status; throw err;
       }
       try { return await r.json(); }
@@ -172,32 +172,45 @@ const Metro = (() => {
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
   function lineBadge(code) { const c = LINES[code] ? code : "NA"; return '<span class="ln ' + c + '">' + esc(LINES[code] ? code : "--") + "</span>"; }
 
+  // The API key dialog, built once on first use. Saving fires "metro:key" on the
+  // document so a page can refetch with the new key at once. Metro.keyDialog() opens it.
+  let keyDlg = null;
+  function keyDialog() {
+    if (!keyDlg) {
+      const dlg = keyDlg = document.createElement("div");
+      dlg.id = "keyDlg"; dlg.hidden = true;
+      dlg.setAttribute("role", "dialog"); dlg.setAttribute("aria-labelledby", "keyDlgTitle");
+      dlg.innerHTML = '<div class="box"><h3 id="keyDlgTitle">WMATA API key</h3>' +
+        "<p>By default every page uses the shared demo key WMATA publishes, which is rate limited across all its users. " +
+        'A free key from <a href="https://developer.wmata.com/" target="_blank" rel="noopener">developer.wmata.com</a> (default tier: 10 calls/s, 50,000/day, far more than these pages use) makes everything reliable. Stored only in this browser, sent only to api.wmata.com.</p>' +
+        '<input id="keyInput" type="password" autocomplete="off" aria-label="WMATA API key" placeholder="leave blank for the shared demo key">' +
+        '<div class="row"><button class="ctl" id="keyCancel">Cancel</button><button class="ctl" id="keySave">Save</button></div></div>';
+      document.body.appendChild(dlg);
+      const save = () => { setKey(dlg.querySelector("#keyInput").value); dlg.hidden = true; document.dispatchEvent(new Event("metro:key")); };
+      dlg.querySelector("#keyCancel").addEventListener("click", () => { dlg.hidden = true; });
+      dlg.querySelector("#keySave").addEventListener("click", save);
+      dlg.querySelector("#keyInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+      dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.hidden = true; });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !dlg.hidden) { dlg.hidden = true; e.stopPropagation(); } }, true);
+    }
+    keyDlg.querySelector("#keyInput").value = localStorage.getItem("wmataKey") || "";
+    keyDlg.hidden = false;
+    keyDlg.querySelector("#keyInput").focus();
+  }
+
   // Top bar: home link, title, a status slot, an API key button. Pages call Metro.topbar("Live map").
   function topbar(title, extraHtml = "") {
     document.body.classList.add("page");
     const h = document.createElement("header");
     h.className = "topbar";
     h.innerHTML = '<a class="home" href="' + base + '">&#8962; DC Metro System</a><span class="title">' + esc(title) + "</span>" +
-      '<span class="spacer"></span>' + extraHtml + '<span class="status" id="topStatus"></span><button id="keyBtn" title="WMATA API key">key</button>';
+      '<span class="spacer"></span>' + extraHtml + '<span class="status" id="topStatus" aria-live="polite"></span><button id="keyBtn" title="WMATA API key">key</button>';
     document.body.insertBefore(h, document.body.firstChild);
-    const dlg = document.createElement("div");
-    dlg.id = "keyDlg"; dlg.hidden = true;
-    dlg.innerHTML = '<div class="box"><h3>WMATA API key</h3>' +
-      "<p>By default every page uses the shared demo key WMATA publishes, which is rate limited across all its users. " +
-      'A free key from <a href="https://developer.wmata.com/" target="_blank" rel="noopener">developer.wmata.com</a> (default tier: 10 calls/s, 50,000/day, far more than these pages use) makes everything reliable. Stored only in this browser, sent only to api.wmata.com.</p>' +
-      '<input id="keyInput" type="password" autocomplete="off" placeholder="leave blank for the shared demo key">' +
-      '<div class="row"><button class="ctl" id="keyCancel">Cancel</button><button class="ctl" id="keySave">Save</button></div></div>';
-    document.body.appendChild(dlg);
     const btn = h.querySelector("#keyBtn");
     const refresh = () => { btn.textContent = hasOwnKey() ? "key: yours" : "key: demo"; };
     refresh();
-    btn.addEventListener("click", () => { dlg.querySelector("#keyInput").value = localStorage.getItem("wmataKey") || ""; dlg.hidden = false; dlg.querySelector("#keyInput").focus(); });
-    const save = () => { setKey(dlg.querySelector("#keyInput").value); dlg.hidden = true; refresh(); document.dispatchEvent(new Event("metro:key")); };
-    dlg.querySelector("#keyCancel").addEventListener("click", () => { dlg.hidden = true; });
-    dlg.querySelector("#keySave").addEventListener("click", save);
-    dlg.querySelector("#keyInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
-    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.hidden = true; });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !dlg.hidden) { dlg.hidden = true; e.stopPropagation(); } }, true);
+    btn.addEventListener("click", keyDialog);
+    document.addEventListener("metro:key", refresh);
     return h;
   }
   function status(text, isErr) {
@@ -252,5 +265,5 @@ const Metro = (() => {
   function fmtTime(d = new Date()) { return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }); }
 
   return { DEMO_KEY, API, GIS, base, LINES, GIS_LINE, TRACK_LETTER_LINES, key, hasOwnKey, setKey, api, jsonp, gis, gisTrains, parseDesc,
-    data, station, stationName, nearestStation, distM, fillStationSelect, esc, lineBadge, topbar, status, poll, toXY, toMerc, fromMerc, mercToTile, fmtTime };
+    data, station, stationName, nearestStation, distM, fillStationSelect, esc, lineBadge, topbar, keyDialog, status, poll, toXY, toMerc, fromMerc, mercToTile, fmtTime };
 })();

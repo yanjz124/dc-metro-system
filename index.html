@@ -19,7 +19,8 @@
   .hero h1 span { color: var(--accent); }
   .hero p { margin: 0; color: var(--muted); font-size: 16px; max-width: 760px; line-height: 1.5; }
   .strip { max-width: 1100px; margin: 18px auto 0; padding: 0 24px; display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; }
-  .strip .pill { background: var(--panel); border: 1px solid #1c2c5a; border-radius: 20px; padding: 6px 12px; color: var(--muted); }
+  .strip .pill { background: var(--panel); border: 1px solid #1c2c5a; border-radius: 20px; padding: 6px 12px; color: var(--muted); font: inherit; font-size: 13px; }
+  .strip button.pill { cursor: pointer; } .strip button.pill:hover { border-color: var(--accent); }
   .strip .pill b { color: #fff; font-weight: 700; }
   .strip .pill.ok b { color: var(--ok); } .strip .pill.err b { color: var(--err); }
   .grid { max-width: 1100px; margin: 24px auto 40px; padding: 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
@@ -49,7 +50,7 @@
   <span class="pill" id="pApi"><b>…</b> official API</span>
   <span class="pill" id="pGis"><b>…</b> live trains (GIS feed)</span>
   <span class="pill" id="pBus"><b>…</b> buses on the road</span>
-  <span class="pill" id="pKey"><b>demo</b> API key</span>
+  <button class="pill" id="pKey" type="button" title="Set your own WMATA API key"><b>demo</b> API key</button>
 </div>
 <div class="incidents" id="incidents"></div>
 
@@ -117,7 +118,10 @@
 <script>
 (async () => {
   const set = (id, text, cls) => { const el = document.getElementById(id); el.querySelector("b").textContent = text; el.className = "pill " + (cls || ""); };
-  if (Metro.hasOwnKey()) set("pKey", "yours", "ok");
+  const keyPill = () => set("pKey", Metro.hasOwnKey() ? "yours" : "demo", Metro.hasOwnKey() ? "ok" : "");
+  keyPill();
+  document.getElementById("pKey").addEventListener("click", Metro.keyDialog);
+  document.addEventListener("metro:key", keyPill);
   Metro.api("Incidents.svc/json/Incidents").then((d) => {
     const inc = d.Incidents || [];
     set("pApi", inc.length ? inc.length + " rail incident" + (inc.length > 1 ? "s" : "") : "no rail incidents", "ok");

@@ -8,7 +8,7 @@
 const Gis = (() => {
   "use strict";
 
-  const URL = "https://gisservices.wmata.com/gisservices/rest/services/Public/TRAIN_LOC_WMS_PUB/MapServer/0/query";
+  const QUERY_URL = "https://gisservices.wmata.com/gisservices/rest/services/Public/TRAIN_LOC_WMS_PUB/MapServer/0/query";
   const FIELDS = "ITT,CARNO,TRACKLINE,TRACKNAME,DEST_STATION,DESTSTATIONCODE,DESCRIPTION,DATE_TIME";
   const RADIUS_M = 300;        // nearest two stations sharing a track letter are ~490 m apart
   const POLL_MS = 4000;        // the server updates every 1-2 s; be polite to it
@@ -34,8 +34,10 @@ const Gis = (() => {
         if (done) return;
         done = true;
         clearTimeout(t);
-        delete window[name];
         s.remove();
+        // A reply that lands after the timeout must not throw "__gisN is not a function".
+        window[name] = () => {};
+        setTimeout(() => { delete window[name]; }, 60000);
         fn(v);
       };
       const t = setTimeout(() => finish(reject, new Error("timed out")), TIMEOUT_MS);
@@ -62,7 +64,8 @@ const Gis = (() => {
       doors,
       manual: /manually/.test(lower),
       motion: /motion/.test(lower),
-      station: d.split("-")[0].trim(),
+      // "Franconia-Springfield- Track 2" -> "Franconia-Springfield"
+      station: (m ? d.slice(0, m.index) : d.split(";")[0]).replace(/[-\s]+$/, "").trim(),
     };
   }
 
@@ -79,17 +82,18 @@ const Gis = (() => {
       outSR: "4326",
       f: "json",
     });
-    return URL + "?" + p.toString();
+    return QUERY_URL + "?" + p.toString();
   }
 
   async function tick() {
     if (!current || busy) return;
-    const { station, letters, onUpdate } = current;
+    const mine = current;
+    const { station, letters, onUpdate } = mine;
     if (document.hidden) { schedule(); return; }
     busy = true;
     try {
       const data = await jsonp(queryUrl(station));
-      if (!current || current.station !== station) return;
+      if (current !== mine) return;   // stopped or restarted meanwhile; see finally
       if (data.error) throw new Error(data.error.message || "server error");
       const trains = [];
       for (const f of data.features || []) {
@@ -122,13 +126,17 @@ const Gis = (() => {
       statusCb(describe(trains), false);
       if (key !== lastKey) { lastKey = key; onUpdate(trains); }
     } catch (e) {
+      if (current !== mine) return;
       failures++;
       if (last.length) { last = []; lastKey = ""; onUpdate([]); }
       statusCb("live feed: " + e.message + (failures >= 3 ? "  ·  retrying every minute" : ""), true);
     } finally {
       busy = false;
+      // start() for another station while this poll was in flight could not poll (busy),
+      // so poll it now; otherwise schedule the next poll for whatever is current.
+      if (current && current !== mine) tick();
+      else schedule();
     }
-    schedule();
   }
 
   function describe(trains) {

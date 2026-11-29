@@ -11,6 +11,7 @@
   const NEAR_M = 1200;
   const MAX_STOPS = 16;       // a station with more bays than this gets the first 16, sorted
   const STALE_MS = 90000;     // a bay whose last good fetch is older than this says so
+  const RETIRED_RECHECK_MS = 6 * 3600000;   // a stop WMATA answers 400 for is asked again this rarely
   const DEFAULT_STATION = "C07";   // Pentagon has the most bays
 
   const $ = (id) => document.getElementById(id);
@@ -24,7 +25,7 @@
   sel.addEventListener("change", () => { setStation(sel.value); });
 
   let stopsByStation = null;   // station c[0] -> [stop]
-  let preds = {};              // stopId -> { data | error, at (last attempt), okAt (last success) }
+  let preds = {};              // stopId -> { data | error, at (last attempt), okAt (last success), retired (400: stop id unknown to WMATA) }
   let predPoll = null, nearPoll = null;
   let routeNames = {};
   let sweep = 0;               // bumps on every station change so an in-flight sweep stops
@@ -40,14 +41,18 @@
     document.title = st.n + " bus bays · DC Metro System";
     preds = {};
     nearLast = null;
-    sweep++;
     renderBays();
     $("near").innerHTML = '<div class="muted">Loading live buses…</div>';
     $("nearNote").textContent = "";
-    if (predPoll) predPoll.stop();
+    restartPredictions();
     if (nearPoll) nearPoll.stop();
-    predPoll = Metro.poll(fetchPredictions, PRED_MS);
     nearPoll = Metro.poll(fetchNear, NEAR_MS);
+  }
+  // Abandon the running sweep (it checks the token after every await) and start a new one now.
+  function restartPredictions() {
+    sweep++;
+    if (predPoll) predPoll.stop();
+    predPoll = Metro.poll(fetchPredictions, PRED_MS);
   }
 
   // Bay names in the stop data are inconsistent (" Bus Bay E", "BUS BAY 101 (LOWER LEVEL)",
@@ -56,7 +61,7 @@
     let s = String(b || "").trim();
     if (!s) return "Stop " + id;
     s = s.replace(/^bus\s+bay\s+/i, "Bay ").replace(/^bay\s+/i, "Bay ");
-    s = s.replace(/^Bay (\w{1,3})/, (m, t) => "Bay " + t.toUpperCase());   // "bay b" -> "Bay B"
+    s = s.replace(/^Bay (\w{1,3})\b/, (m, t) => "Bay " + t.toUpperCase());   // "bay b" -> "Bay B"
     return s.replace(/\(([^)]*)\)/g, (m, inner) => "(" + inner.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) + ")");
   }
   function bayKey(b) {
@@ -94,11 +99,16 @@
   // One call per bay, spaced out for the shared key. A sweep belongs to the station it
   // started for: a station change or a hidden tab ends it early, and Metro.poll never
   // starts a second sweep while one is running.
+  // A 400 means WMATA no longer knows the stop id (the bay was retired or renumbered since
+  // the GIS export): the bay is shown as not in service and left alone for hours instead of
+  // costing a call every sweep. A 500 or a timeout keeps the bay's last rows with a note.
   async function fetchPredictions() {
     const mine = sweep;
-    const list = stops().slice(0, MAX_STOPS);
-    if (!list.length) return;
+    const all = stops().slice(0, MAX_STOPS);
+    if (!all.length) return;
     const st = Metro.station(stationCode);
+    const list = all.filter((s) => { const p = preds[s.id]; return !(p && p.retired && Date.now() - p.at < RETIRED_RECHECK_MS); });
+    if (!list.length) { Metro.status(st.n + " · no stop here is in service"); return; }
     Metro.status(st.n + " · polling " + list.length + " stops…");
     let ok = 0, err = null;
     for (let i = 0; i < list.length; i++) {
@@ -112,17 +122,20 @@
       }
       const now = Date.now();
       if (d) { preds[s.id] = { data: d, at: now, okAt: now }; ok++; }
+      else if (e && e.status === 400) { preds[s.id] = { retired: true, error: e.message, at: now }; }
       else { preds[s.id] = Object.assign(preds[s.id] || {}, { error: e ? e.message : "no data", at: now }); err = e ? e.message : "no data"; }
       renderBay(s);
       if (i < list.length - 1) await sleep(CALL_GAP_MS);
     }
     if (mine !== sweep) return;
+    const retiredNow = all.filter((s) => preds[s.id] && preds[s.id].retired).length;
+    const note = retiredNow ? " · " + retiredNow + " not in service" : "";
     if (err && throttled(err)) {
-      Metro.status(st.n + " · " + ok + "/" + list.length + " stops · shared demo key is busy, keeping last data", true);
+      Metro.status(st.n + " · " + ok + "/" + list.length + " stops" + note + " · shared demo key is busy, keeping last data", true);
     } else if (err) {
-      Metro.status(st.n + " · " + ok + "/" + list.length + " stops · " + err, true);
+      Metro.status(st.n + " · " + ok + "/" + list.length + " stops" + note + " · " + err, true);
     } else {
-      Metro.status(st.n + " · " + list.length + " stops · updated " + Metro.fmtTime() + (Metro.hasOwnKey() ? "" : " · demo key"));
+      Metro.status(st.n + " · " + list.length + " stops" + note + " · updated " + Metro.fmtTime() + (Metro.hasOwnKey() ? "" : " · demo key"));
     }
   }
 
@@ -189,9 +202,13 @@
   function baySection(s) {
     const p = preds[s.id];
     const stopName = p && p.data && p.data.StopName ? p.data.StopName : s.name;
-    const stale = p && p.okAt && Date.now() - p.okAt > STALE_MS ? ' · <span class="stale">' + ageText(Date.now() - p.okAt) + " old</span>" : "";
+    let stale = "";
+    if (p && p.retired) stale = ' · <span class="stale">not in service</span>';
+    else if (p && p.data && p.error) stale = ' · <span class="stale">update failed · showing ' + ageText(Date.now() - p.okAt) + " old</span>";
+    else if (p && p.okAt && Date.now() - p.okAt > STALE_MS) stale = ' · <span class="stale">' + ageText(Date.now() - p.okAt) + " old</span>";
     let rows;
     if (!p) rows = '<tr><td colspan="3" class="empty">Loading…</td></tr>';
+    else if (p.retired) rows = '<tr><td colspan="3" class="empty">WMATA has no predictions for this stop id (bay retired or renumbered since the stop data was exported)</td></tr>';
     else if (!p.data) rows = '<tr><td colspan="3" class="err">' + Metro.esc(p.error) + "</td></tr>";
     else {
       const ps = (p.data.Predictions || []).slice().sort((a, b) => a.Minutes - b.Minutes).slice(0, 6);
@@ -268,9 +285,10 @@
   function wake() { document.body.classList.remove("idle"); clearTimeout(idleTimer); idleTimer = setTimeout(() => document.body.classList.add("idle"), 4000); }
   ["mousemove", "mousedown", "touchstart", "keydown"].forEach((ev) => document.addEventListener(ev, wake, { passive: true }));
   wake();
-  // A new key: restart both polls so a fresh sweep starts now (the running one is abandoned
-  // by the sweep token; Metro.poll's "now" would be a no-op while the old sweep is busy).
-  document.addEventListener("metro:key", () => setStation(stationCode));
+  // A new key: start a fresh prediction sweep now (the running one is abandoned by the sweep
+  // token; Metro.poll's "now" would be a no-op while the old sweep is busy). The rows on
+  // screen and the live-bus list stay; the GIS feed does not use the key.
+  document.addEventListener("metro:key", restartPredictions);
 
   (async () => {
     try { await loadStops(); } catch (e) { $("bays").innerHTML = '<div class="notice err">Could not load stop data: ' + Metro.esc(e.message) + "</div>"; return; }

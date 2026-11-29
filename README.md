@@ -36,7 +36,8 @@ rest once it turned out how much the feeds contain. Not affiliated with WMATA.
 ## API key and rate limits
 
 Pages use WMATA's shared public demo key unless you add your own on any page
-(the key button in the top bar, or the board's settings panel). It is stored
+(the key button in the top bar, the API key pill on the hub, or the board's
+settings panel). It is stored
 only in your browser and sent only to `api.wmata.com`. A free key on the default
 tier allows 10 calls/s and 50,000 calls/day; the whole site open all day uses
 well under 20,000, so Tier 4 is never needed. The demo key is shared by everyone
@@ -81,7 +82,8 @@ way the real sign would: doors open at the platform → `BRD`; within the statio
 limits with 1 min showing → `ARR`. The feed's bare "at station" state is not a
 stop (trains carry it while approaching at speed), so only open doors ever mean
 `BRD`, which then sticks until the train leaves. Rows are only ever promoted,
-never invented or removed.
+never invented or removed. A hidden tab stops both polls and refreshes the
+moment it is shown again.
 
 **Physical LED board.** Every refresh, and every door-cue change, produces a
 frame for a hardware sign: the classic three-row dot grid (117 x 38 dots,
@@ -104,15 +106,16 @@ Windows, which differs in small details.
   colored by service line, crossovers and pockets light gray, yards dim gray),
   projected to Web Mercator so tiles line up. Trains are snapped to the nearest
   segment with a matching track code, which is how the "off the main line" list
-  catches single-tracking and yard moves. Speed is derived from the last ~6 s of
-  GIS fixes (not published); a train whose fix is older than the rest of the feed
-  says so instead of showing a stale speed. Circuit, run number and seconds at location come
+  catches single-tracking and yard moves. Speed is not published: GIS positions
+  step one track circuit at a time, so it is averaged over at least 25 s of
+  circuit moves within the last minute, shown as "measuring" until then, and
+  trains glide at that speed between fixes. Circuit, run number and seconds at location come
   from the official Train Positions feed joined on the train id. A train's line
   color changes only after the feed reports the new value in two consecutive
   polls, because run reassignments toggle briefly. Non-revenue trains are violet.
 - **Track diagram.** Built from the official Standard Routes (ordered circuits
   per line and track, with station codes) and the Track Circuits graph (3,345
-  circuits with neighbours; a circuit with two neighbours on one side is a
+  circuits with neighbors; a circuit with two neighbors on one side is a
   switch). Crossover circuits themselves are not published, so paired switch
   stubs on track 1 and 2 are drawn as a crossover. Positions every 10 s, GIS
   door state every 4 s, incidents every 60 s. `?line=RD` or `?station=B01`.
@@ -139,7 +142,7 @@ Windows, which differs in small details.
 | `data/tracks.json` | GIS track model, simplified to ~0.4 m (type, nodes, chain markers, geometry) |
 | `data/circuits.json`, `data/routes.json` | Official Track Circuits graph and Standard Routes, compacted |
 | `data/platforms.json`, `data/entrances.json`, `data/busstops.json`, `data/stations-gis.json` | GIS reference layers |
-| `board/` | The sign: `index.html`, `style.css`, `app.js`, `led.js`, `ledfont.js`, `hardware.js`, `gis.js` |
+| `board/` | The sign: `index.html`, `style.css`, `app.js`, `led.js`, `ledfont.js`, `hardware.js`, `gis.js`; `test-board.js` is a Node harness (`node board/test-board.js`) |
 | `map/`, `diagram/`, `bus/`, `stats/`, `stations/` | One page each, self-contained apart from the shared files |
 | `GIS-FEED.md` | What is on WMATA's GIS server and how each page uses it |
 | `HARDWARE.md` | Frame formats for a physical LED board |

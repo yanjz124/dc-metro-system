@@ -54,16 +54,16 @@
     if (urlLevel && st.c.includes(urlLevel)) settings.level = urlLevel;
     else if (params.has("station") && st.c.indexOf(settings.station) > 0) settings.level = settings.station;
     else if (!params.has("station") && st.c.includes(stored.level)) settings.level = stored.level;
+    // Keep the station as its first code; the level carries which platforms to show.
+    // Otherwise a stored "C01" with level "all" would persist as ?station=C01 and reload
+    // as the lower level only.
+    settings.station = st.c[0];
   }
   // Codes of the levels to show for the current station.
   function levelCodes(station) {
     return station.c.includes(settings.level) ? [settings.level] : station.c;
   }
 
-  function clampInt(v, lo, hi) {
-    const n = parseInt(v, 10);
-    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
-  }
   // Rows setting: an integer 1-12, or null meaning the look's default.
   function rowsOrNull(v) {
     const n = parseInt(v, 10);
@@ -138,10 +138,12 @@
   $("save").addEventListener("click", () => {
     const stationChanged = findStation(stationSel.value) !== findStation(settings.station);
     settings.station = stationSel.value;
-    settings.level = $("levelLabel").style.display === "none" ? "all" : levelSel.value;
+    settings.level = findStation(settings.station).c.includes(levelSel.value) ? levelSel.value : "all";
     settings.group = $("group").value;
     settings.theme = $("theme").value;
-    const r = clampInt($("rows").value, 1, 12);
+    // A blank or unparsable rows field means the look's default, not 1.
+    const n = parseInt($("rows").value, 10);
+    const r = Number.isFinite(n) ? Math.min(12, Math.max(1, n)) : DEFAULT_ROWS[settings.theme];
     settings.rows = r === DEFAULT_ROWS[settings.theme] ? null : r;
     settings.key = $("key").value.trim();
     const hwChanged = settings.hw !== $("hw").value || settings.hwUrl !== $("hwUrl").value.trim();
@@ -151,12 +153,17 @@
     persist();
     if (hwChanged || (settings.hw === "serial" && Hardware.mode !== "serial")) applyHardware(true);
     closePanel();
-    if (stationChanged) { lastTrains = []; gisTrains = []; berthed.clear(); }
+    if (stationChanged) { gisTrains = []; berthed.clear(); }
+    // Show the new look, rows or platform now rather than after the next fetch; a new
+    // station clears the old one's trains so they are not shown under its name.
+    render(stationChanged ? [] : lastTrains, true);
     refresh(true);
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") {
+    const inPanel = e.target.tagName === "INPUT" || e.target.tagName === "SELECT" ||
+      (e.target.closest && e.target.closest("#panel"));
+    if (inPanel) {
       if (e.key === "Escape") closePanel();
       return;
     }
@@ -218,19 +225,19 @@
   const DEST_CANON = {
     NEWCARROLLTON: "New Crlton", NEWCRLTON: "New Crlton", NEWCRLTN: "New Crlton",
     SHADYGROVE: "Shady Grove", SHADYGRV: "Shady Grove", SHADYGR: "Shady Grove",
-    MTVERNONSQ: "Mt Vern Sq", MTVERNSQ: "Mt Vern Sq", MTVERNONSQ7THST: "Mt Vern Sq",
+    MTVERNONSQ: "Mt Vern Sq", MTVERNSQ: "Mt Vern Sq", MTVERNONSQ7THST: "Mt Vern Sq", MTVERNONSQUARE: "Mt Vern Sq",
     HUNTINGTON: "Huntington", HNTINGTN: "Huntington",
     FRANCONIA: "Franconia", FRANCONIASPRINGFIELD: "Franconia", FRNCONIA: "Franconia",
-    BRANCHAV: "Branch Av", BRANCHAVE: "Branch Av",
+    BRANCHAV: "Branch Av", BRANCHAVE: "Branch Av", BRANCHAVENUE: "Branch Av",
     GREENBELT: "Greenbelt", GLENMONT: "Glenmont", ASHBURN: "Ashburn",
-    VIENNA: "Vienna", VIENNAFAIRFAXGMU: "Vienna", LARGO: "Largo", DOWNTOWNLARGO: "Largo",
+    VIENNA: "Vienna", VIENNAFAIRFAXGMU: "Vienna", LARGO: "Largo", DOWNTOWNLARGO: "Largo", LARGOTOWNCENTER: "Largo",
     WIEHLE: "Wiehle", WIEHLERESTONEAST: "Wiehle", SILVERSPRING: "Silver Spring",
     SILVERSPG: "Silver Spring", GROSVENOR: "Grosvenor", GROSVENORSTRATHMORE: "Grosvenor",
     FTTOTTEN: "Ft Totten", FORTTOTTEN: "Ft Totten", NOMAGALLAUDETU: "NoMa", NOMA: "NoMa",
     MEDICALCENTER: "Med Ctr", MEDCTR: "Med Ctr", NOPASSENGER: "No Passenger",
     TRAIN: "Train", STADIUMARMORY: "Stadium", STADIUM: "Stadium", TWINBROOK: "Twinbrook",
     ROCKVILLE: "Rockville", WFALLSCH: "W Falls Ch", WESTFALLSCHURCH: "W Falls Ch",
-    RHODEISLANDAVE: "Rhode Is Ave", BALLSTON: "Ballston", BALLSTONMU: "Ballston",
+    RHODEISLANDAVE: "Rhode Is Ave", RHODEISLANDAVENUE: "Rhode Is Ave", BALLSTON: "Ballston", BALLSTONMU: "Ballston",
   };
   function destText(t) {
     const raw = t.Destination || t.DestinationName || "";
@@ -290,12 +297,20 @@
     const root = document.documentElement.style;
     const apply = () => { root.setProperty("--pitch", pitch.toFixed(2) + "px"); root.setProperty("--fs", (pitch * 0.74).toFixed(2) + "px"); };
     apply();
-    for (let i = 0; i < 30 && pitch > 12 && anyClipped(); i++) { pitch *= 0.94; apply(); }
+    // Text width scales with the pitch, so dividing by the worst overflow ratio lands
+    // in one or two passes; each pass is one forced layout.
+    for (let i = 0; i < 4 && pitch > 12; i++) {
+      const over = overflowRatio();
+      if (over <= 1) break;
+      pitch = Math.max(12, pitch / over * 0.98);
+      apply();
+    }
   }
-  function anyClipped() {
+  function overflowRatio() {
+    let worst = 1;
     for (const cell of boardsEl.querySelectorAll("th, td"))
-      if (cell.scrollWidth > cell.clientWidth) return true;
-    return false;
+      if (cell.clientWidth > 0 && cell.scrollWidth > cell.clientWidth) worst = Math.max(worst, cell.scrollWidth / cell.clientWidth);
+    return worst;
   }
 
   // ---------- LED theme ----------
@@ -337,10 +352,13 @@
     for (const { list } of groups) {
       const sec = document.createElement("section");
       sec.className = "board led";
+      const lines = ledLines(list, rows());
+      sec.setAttribute("role", "img");
+      sec.setAttribute("aria-label", lines.length ? lines.map((l) => [l.ln, l.car, l.dest, l.min].join(" ")).join(", ") : "no trains");
       const canvas = document.createElement("canvas");
       sec.appendChild(canvas);
       boardsEl.appendChild(sec);
-      const { grid, w, h } = LED.layout(ledLines(list, rows()), rows());
+      const { grid, w, h } = LED.layout(lines, rows());
       LED.draw(canvas, grid, w, h, availW, availH);
     }
   }
@@ -368,8 +386,13 @@
     if (!gisTrains.length) return trains;
     const out = trains.slice();
     const used = new Set();
-    for (const g of gisTrains) {
-      if (!g.destName) continue;
+    for (const g of gisTrains) if (g.doors) berthed.add(g.id);
+    // A train standing with its doors open claims the soonest matching row before a
+    // second train of the same line and destination that is only approaching; otherwise
+    // the approaching one could take the API's BRD row and the berthed one the next.
+    const order = gisTrains.filter((g) => g.destName)
+      .sort((a, b) => (berthed.has(b.id) ? 1 : 0) - (berthed.has(a.id) ? 1 : 0));
+    for (const g of order) {
       const gDest = destText({ Destination: g.destName });
       let best = -1;
       for (let i = 0; i < out.length; i++) {
@@ -383,7 +406,6 @@
       if (best < 0) continue;
       used.add(best);
       const t = out[best];
-      if (g.doors) berthed.add(g.id);
       let min = t.Min;
       if (berthed.has(g.id)) min = "BRD";
       else if (isNum(t.Min) && +t.Min <= 1) min = "ARR";
@@ -432,9 +454,14 @@
     publishFrame(station, groups);
   }
 
-  // A physical board is one sign for one platform: the first one displayed.
+  // A physical board is one sign for one platform: platform 1 (or the one selected) of
+  // the first level shown. With both platforms stacked, an empty board is not drawn on
+  // screen, but the physical sign must not switch to the other platform's trains then.
   function publishFrame(station, groups) {
-    const { g, code, list } = groups[0];
+    const code = levelCodes(station)[0];
+    const g = settings.group === "all" ? "1" : settings.group;
+    const found = groups.find((x) => x.code === code && x.g === g);
+    const list = found ? found.list : [];
     const lines = ledLines(list, HW_ROWS);
     const { grid } = LED.layout(lines, HW_ROWS);
     Hardware.remember(grid);
@@ -469,6 +496,9 @@
   async function refresh(force) {
     if (inflight && !force) return;
     clearTimeout(timer);
+    // A hidden tab keeps its last data and refreshes the moment it is shown again
+    // (visibilitychange below); the GIS poller pauses the same way.
+    if (document.hidden && !force) { timer = setTimeout(refresh, REFRESH_MS); return null; }
     if (inflight) inflight.abort();
     const station = findStation(settings.station);
     syncLive(station);

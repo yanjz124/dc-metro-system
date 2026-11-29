@@ -27,7 +27,8 @@
    the two observations show, and intervals that had to be closed without seeing the
    closing state are flagged inferred=true. Trains already inside station limits on
    the recorder's first poll get inferred=true on their entry and limits interval,
-   since the entry time is unknown. */
+   since the entry time is unknown; so does any transition seen right after a train
+   went unobserved for more than MISSED_MS (failed polls, a stale spell). */
 
 const Recorder = (() => {
   "use strict";
@@ -38,21 +39,64 @@ const Recorder = (() => {
   const STALE_POLLS = 3;        // feed timestamps unchanged this many polls -> stale, ignore
   const STAND_M = 3;            // moved less than this between fixes -> standing
   const MOVE_M = 10;            // moved more than this -> moving again
+  const MISSED_MS = 10000;      // a train unseen longer than this (failed polls, stale feed)
+                                // has its next transition timed only roughly -> inferred
 
-  // "11/28/2026 3:29:33 PM" -> ms. Falls back to a manual parse when Date.parse declines.
+  // "11/28/2026 3:29:33 PM" -> ms. The feed's US format with AM/PM is parsed by hand
+  // (Date.parse treats it as an implementation-defined string); anything else goes to Date.parse.
   function gisMs(t) {
     if (!t) return 0;
-    const ms = Date.parse(t);
-    if (Number.isFinite(ms)) return ms;
-    const m = /(\d+)\/(\d+)\/(\d+)\s+(\d+):(\d+):(\d+)\s*(AM|PM)?/i.exec(t);
-    if (!m) return 0;
+    const m = /^\s*(\d+)\/(\d+)\/(\d+)\s+(\d+):(\d+)(?::(\d+))?\s*(AM|PM)?\s*$/i.exec(t);
+    if (!m) { const ms = Date.parse(t); return Number.isFinite(ms) ? ms : 0; }
     let h = +m[4];
     if (m[7]) { if (/pm/i.test(m[7]) && h < 12) h += 12; if (/am/i.test(m[7]) && h === 12) h = 0; }
-    return new Date(+m[3], +m[1] - 1, +m[2], h, +m[5], +m[6]).getTime();
+    return new Date(+m[3], +m[1] - 1, +m[2], h, +m[5], +(m[6] || 0)).getTime();
   }
+  // Same flat-earth distance as Metro.distM (kept here so node can run this file alone).
   function distM(lon1, lat1, lon2, lat2) {
     const kx = 111320 * Math.cos((lat1 + lat2) / 2 * Math.PI / 180);
-    return Math.hypot((lon1 - lon2) * kx, (lat1 - lat2) * 110540);
+    return Math.hypot((lon1 - lon2) * kx, (lat1 - lat2) * 111015);
+  }
+
+  // Which station is "<station>" in the feed's DESCRIPTION? The GIS spells names its own
+  // way ("Fort Totten Upper", "Georgia Avenue", "Gallery Place-Chinatown", "Shaw-Howard
+  // University"), so names are normalized (abbreviations, levels, punctuation) and then
+  // matched exactly or as a prefix of each other. stations: the STATIONS list
+  // ({ n, c: [codes], ... }); aliases: optional [[name, code]] pairs (the GIS station layer).
+  function stationIndex(stations, aliases) {
+    const norm = (s) => String(s || "").toLowerCase()
+      .replace(/\bavenue\b/g, "ave").replace(/\bstreet\b/g, "st").replace(/\broad\b/g, "rd").replace(/\bsquare\b/g, "sq")
+      .replace(/\bplace\b/g, "pl").replace(/\buniversity\b/g, "u").replace(/\bmount\b/g, "mt").replace(/\b(upper|lower)( level)?\b/g, "")
+      .replace(/[^a-z0-9]/g, "");
+    const exact = {}, keys = [];
+    const put = (name, st) => { const k = norm(name); if (k && !exact[k]) { exact[k] = st; keys.push(k); } };
+    for (const st of stations) put(st.n, st);
+    const byCode = {};
+    for (const st of stations) for (const c of st.c) byCode[c] = st;
+    for (const [name, code] of aliases || []) if (byCode[code]) put(name, byCode[code]);
+    const cache = {};
+    function find(name) {
+      const k = norm(name);
+      if (!k) return null;
+      if (k in cache) return cache[k];
+      let st = exact[k] || null;
+      if (!st) {
+        // "georgiaave" vs "georgiaavepetworth": take the longest key that is a prefix of the
+        // name or that the name is a prefix of, as long as it is at least 5 characters.
+        let best = "";
+        for (const key of keys) if (key.length >= 5 && (k.startsWith(key) || key.startsWith(k)) && key.length > best.length) best = key;
+        st = best ? exact[best] : null;
+      }
+      return (cache[k] = st);
+    }
+    return { find, norm };
+  }
+  // Station code for a train at `st` on track `track`: the level whose code letter matches
+  // the track letter (Fort Totten: B06 for B tracks, E06 for E tracks), else the first code.
+  // Crossover codes such as "CO_D-8" carry their letter after the prefix.
+  function codeFor(st, track) {
+    const m = /^(?:CO_)?([A-N])/.exec(String(track || ""));
+    return (m && st.c.find((c) => c[0] === m[1])) || st.c[0];
   }
 
   function create(opts) {
@@ -86,9 +130,12 @@ const Recorder = (() => {
       const seen = new Set();
       for (const t of trains) {
         if (!t.id) continue;
-        seen.add(t.id);
+        seen.add(String(t.id));   // states is keyed by string; ITT may arrive as a number
         const here = t.at ? resolve(t) : null;   // { code, name } or null
         const st = states[t.id] || (states[t.id] = { id: t.id, code: null, lastSeen: now, gisTime: null, fix: null, moved: null });
+        // Unseen for longer than a couple of polls (failed fetches, a stale spell): whatever
+        // changed meanwhile happened at an unknown moment inside the gap.
+        const gapped = now - st.lastSeen > MISSED_MS;
         const base = { trainId: t.id, line: t.line || "--", cars: t.cars, dest: t.dest || null, destName: t.destName || null, gisTime: t.time || null };
 
         // Movement between this fix and the previous one, only when both have a position
@@ -103,14 +150,15 @@ const Recorder = (() => {
 
         if (st.code && (!here || here.code !== st.code || t.track !== st.track)) {
           // left the previous station's limits (or jumped to another one between polls)
-          depart(st, now, events, intervals, !!here, false);
+          depart(st, now, events, intervals, !!here || gapped, false);
         }
         if (here) {
           if (!st.code) {
+            const entryInferred = firstPoll || gapped;
             Object.assign(st, { code: here.code, name: here.name, track: t.track, line: t.line || "--", cars: t.cars,
-              dest: t.dest || null, destName: t.destName || null, dest0: t.dest || null, arrivedAt: now, entryInferred: firstPoll,
-              stoppedAt: null, standing: false, movingAgain: false, doorsOpen: false, doorsOpenAt: null, everOpened: false, doorSide: null, manual: false });
-            events.push(Object.assign({ ts: now, kind: "in_limits", station: here.code, stationName: here.name, track: t.track, inferred: firstPoll }, base));
+              dest: t.dest || null, destName: t.destName || null, dest0: t.dest || null, arrivedAt: now, entryInferred,
+              stoppedAt: null, standing: false, movingAgain: false, doorsOpen: false, doorsOpenAt: null, openInferred: false, everOpened: false, doorSide: null, manual: false });
+            events.push(Object.assign({ ts: now, kind: "in_limits", station: here.code, stationName: here.name, track: t.track, inferred: entryInferred }, base));
           }
           st.lastSeen = now; st.gisTime = t.time || st.gisTime; st.cars = t.cars; st.line = t.line || st.line;
           if (t.dest) st.dest = t.dest; if (t.destName) st.destName = t.destName;
@@ -123,8 +171,8 @@ const Recorder = (() => {
           }
           if (!open && st.stoppedAt != null && moved != null && moved >= MOVE_M) st.movingAgain = true;
           if (open && !st.doorsOpen) {
-            st.doorsOpen = true; st.doorsOpenAt = now; st.everOpened = true; st.doorSide = t.at.doors; st.manual = !!t.at.manual; st.movingAgain = false;
-            events.push(Object.assign({ ts: now, kind: "doors_open", station: st.code, stationName: st.name, track: st.track, side: t.at.doors, manual: !!t.at.manual }, base));
+            st.doorsOpen = true; st.doorsOpenAt = now; st.openInferred = gapped; st.everOpened = true; st.doorSide = t.at.doors; st.manual = !!t.at.manual; st.movingAgain = false;
+            events.push(Object.assign({ ts: now, kind: "doors_open", station: st.code, stationName: st.name, track: st.track, side: t.at.doors, manual: !!t.at.manual, inferred: gapped }, base));
             const k = key(st.code, st.track, st.line);
             const lo = lastOpen[k];
             if (lo && now - lo.ts > 0 && now - lo.ts <= MAX_HEADWAY_MS && lo.trainId !== t.id) {
@@ -132,7 +180,7 @@ const Recorder = (() => {
             }
             lastOpen[k] = { ts: now, trainId: t.id };
           } else if (!open && st.doorsOpen) {
-            closeDoors(st, now, events, intervals, false, base);
+            closeDoors(st, now, events, intervals, gapped, base);
           }
         } else {
           st.lastSeen = now; st.gisTime = t.time || st.gisTime;
@@ -152,8 +200,7 @@ const Recorder = (() => {
       base = base || { trainId: st.id, line: st.line, cars: st.cars, dest: st.dest, destName: st.destName, gisTime: st.gisTime };
       st.doorsOpen = false;
       events.push(Object.assign({ ts: now, kind: "doors_close", station: st.code, stationName: st.name, track: st.track, inferred }, base));
-      intervals.push({ ts: now, kind: "dwell", station: st.code, stationName: st.name, track: st.track, line: st.line, ms: now - st.doorsOpenAt, trainId: st.id, cars: st.cars, dest: st.dest, inferred });
-      st.doorsClosedAt = now;
+      intervals.push({ ts: now, kind: "dwell", station: st.code, stationName: st.name, track: st.track, line: st.line, ms: now - st.doorsOpenAt, trainId: st.id, cars: st.cars, dest: st.dest, inferred: !!(inferred || st.openInferred) });
     }
 
     function depart(st, now, events, intervals, jumped, vanished) {
@@ -191,7 +238,7 @@ const Recorder = (() => {
     return { update, live, reset, seedOpens, _states: states };
   }
 
-  return { create, gisMs, distM, VANISH_MS, FORGET_MS, MAX_HEADWAY_MS, STAND_M, MOVE_M };
+  return { create, gisMs, distM, stationIndex, codeFor, VANISH_MS, FORGET_MS, MAX_HEADWAY_MS, STAND_M, MOVE_M, MISSED_MS };
 })();
 
 if (typeof module !== "undefined") module.exports = Recorder;

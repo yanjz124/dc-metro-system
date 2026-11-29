@@ -12,6 +12,7 @@ function makeDom(query, storedBoard) {
     children: [], listeners: {}, scrollWidth: 0, clientWidth: 100,
     addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
     appendChild(c) { this.children.push(c); return c; }, focus() {}, remove() {},
+    attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); }, closest() { return null; },
     querySelectorAll() { return []; }, getContext() { return ctx; },
     classList: { add() {}, remove() {}, toggle() {} },
     fire(ev) { for (const fn of this.listeners[ev] || []) fn({ target: this, preventDefault() {} }); },
@@ -63,7 +64,7 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   // ---- 1. settings parsing ----
   let w = makeDom("?station=C01&rows=abc&group=9", { level: "A01", rows: "7" });
   load(w);
-  assert.strictEqual(w.MetroBoard.settings.station, "C01");
+  assert.strictEqual(w.MetroBoard.settings.station, "A01", "station is kept as its first code");
   assert.strictEqual(w.MetroBoard.settings.level, "C01", "lower-level code in the URL selects that level");
   assert.strictEqual(w.MetroBoard.settings.rows, null, "?rows=abc means default, not 1");
   assert.strictEqual(w.MetroBoard.settings.group, "all", "invalid group falls back");
@@ -77,6 +78,30 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   assert.strictEqual(w.MetroBoard.settings.station, "A01", "unknown saved station falls back to Metro Center");
   assert.strictEqual(w.MetroBoard.settings.level, "C01", "saved level honored when the URL names no station");
   assert.strictEqual(w.MetroBoard.settings.rows, 7);
+
+  // A stored lower-level code with no level (older saved settings) must round-trip as
+  // both levels, not come back as the lower level only.
+  w = makeDom("", { station: "C01" });
+  load(w);
+  assert.strictEqual(w.MetroBoard.settings.station, "A01");
+  assert.strictEqual(w.MetroBoard.settings.level, "all");
+
+  // ---- 1b. the Apply button: blank rows mean the look's default, out of range clamps ----
+  w = makeDom("?station=B10&live=off", {});
+  load(w);
+  const el = (id) => w.document.getElementById(id);
+  const fill = (v) => { el("station").value = "B10"; el("group").value = "mix"; el("theme").value = "led"; el("rows").value = v;
+    el("key").value = ""; el("hw").value = "none"; el("hwUrl").value = ""; el("live").value = "off"; el("level").value = ""; el("save").fire("click"); };
+  fill("");
+  assert.strictEqual(w.MetroBoard.settings.rows, null, "blank rows field means default, not 1");
+  assert.strictEqual(w.MetroBoard.settings.theme, "led");
+  assert.strictEqual(w.MetroBoard.settings.group, "mix");
+  assert.strictEqual(w.MetroBoard.settings.level, "all", "a level that is not one of the station's codes is 'all'");
+  fill("20");
+  assert.strictEqual(w.MetroBoard.settings.rows, 12, "rows clamp to 12");
+  fill("3");
+  assert.strictEqual(w.MetroBoard.settings.rows, null, "the look's default row count is stored as null");
+  assert.ok(/station=B10/.test(w.location.search) && /group=mix/.test(w.location.search) && !/rows=/.test(w.location.search), "URL mirrors the settings: " + w.location.search);
 
   // ---- 2. splitGroups at a two-level station ----
   w = makeDom("?station=A01&live=off", {});
@@ -107,6 +132,9 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   assert.strictEqual(show(), "OR 9, OR 2, SV ARR, BL 3, YL 1, RD 1", "non-revenue train (no destination) matches nothing");
   w.MetroBoard.setLive([G("GR", "NEW CARROLLTON", "left", false, "13")]);
   assert.strictEqual(show(), "OR 9, OR 2, SV ARR, BL 3, YL 1, RD 1", "line mismatch matches nothing");
+  const two = [T("RD", "Glenmont", "BRD", "1", "A01"), T("RD", "Glenmont", "4", "1", "A01")];
+  w.MetroBoard.setLive([G("RD", "GLENMONT", null, false, "20"), G("RD", "GLENMONT", "left", false, "21")]);
+  same(w.MetroBoard.applyLive(two).map((t) => t.Min), ["BRD", "4"], "the train with open doors takes the BRD row; the approaching one leaves 4 min alone");
   w.MetroBoard.setLive([G("SV", "NEW CARROLLTON", "both", false, "14", { dest: "D13" })]);
   const byCode = w.MetroBoard.applyLive([T("SV", "???", "4", "1", "C01", { DestinationCode: "D13" })]);
   assert.strictEqual(byCode[0].Min, "BRD", "DestinationCode match works when names differ");
@@ -127,6 +155,21 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   assert.strictEqual(Buffer.from(fr.pixels, "base64").length, 117 * 38, "pixels are w*h bytes");
   assert.strictEqual(fr.code, "A01"); assert.strictEqual(fr.platform, "1");
   assert.strictEqual(w.MetroBoard.hardware.publish([["red", "off"], [null, "amber"]], [], { station: "x", platform: "1", code: "y" }).pixels, Buffer.from([1, 0, 0, 2]).toString("base64"), "palette indexes row-major");
+  w.MetroBoard.render([T("RD", "Shady Grove", "5", "2", "A01")]);
+  assert.strictEqual(w.MetroBoard.splitGroups([T("RD", "Shady Grove", "5", "2", "A01")]).length, 1, "an empty stacked board is not drawn");
+  assert.strictEqual(w.MetroBoard.hardware.lastFrame.platform, "1", "the hardware frame stays on platform 1 when its board is empty");
+  same(w.MetroBoard.hardware.lastFrame.lines, [], "and carries no rows");
+  w.MetroBoard.settings.group = "2";
+  w.MetroBoard.render([T("RD", "Shady Grove", "5", "2", "A01")]);
+  assert.strictEqual(w.MetroBoard.hardware.lastFrame.platform, "2", "a selected platform is what the frame describes");
+  w.MetroBoard.settings.group = "all";
+  // LED look: the canvas section names its rows for assistive tech
+  w.MetroBoard.settings.theme = "led";
+  w.MetroBoard.render([T("RD", "Shady Grove", "5", "1", "A01")], true);
+  const ledSec = w.els.boards.children[w.els.boards.children.length - 1];
+  assert.strictEqual(ledSec.attrs.role, "img");
+  assert.strictEqual(ledSec.attrs["aria-label"], "RD 8 Shady Gr 5");
+  w.MetroBoard.settings.theme = "lcd";
 
   // ---- 5. refresh race: a forced refresh supersedes the one in flight ----
   w = makeDom("?station=B10&live=off", {});
@@ -148,6 +191,37 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   reply(first, [T("RD", "Glenmont", "9", "1", "B10")]);
   await tick(); await tick();
   assert.strictEqual(w.MetroBoard.hardware.lastFrame.code, "B11", "stale response ignored");
+
+  // ---- 6. GIS poller: a station change while a poll is in flight must not stop polling ----
+  w = makeDom("?station=B10", {});
+  load(w);
+  const gisKeys = () => Object.keys(w).filter((k) => /^__gis\d+$/.test(k) && typeof w[k] === "function");
+  assert.strictEqual(gisKeys().length, 1, "one JSONP request in flight after load");
+  const firstCb = gisKeys()[0];
+  w.MetroBoard.settings.station = "B11";
+  w.MetroBoard.refresh(true);   // Gis.start(B11) while the B10 poll is still in flight
+  assert.ok(w.MetroBoard.gis.active);
+  w[firstCb]({ features: [{ attributes: { ITT: "1", CARNO: 8, TRACKLINE: "Red", TRACKNAME: "B1", DEST_STATION: "GLENMONT", DESTSTATIONCODE: "B11", DESCRIPTION: "Wheaton- Track 1;  Doors open left" }, geometry: { x: 0, y: 0 } }] });
+  await tick();
+  const pending = gisKeys().filter((k) => k !== firstCb);
+  assert.strictEqual(pending.length, 1, "the new station is polled as soon as the stale poll returns");
+  same(w.MetroBoard.gis.trains, [], "the stale station's trains were not applied to the new one");
+  // the live cue wires through: a reply for the new station promotes a row
+  w[pending[0]]({ features: [{ attributes: { ITT: "2", CARNO: 8, TRACKLINE: "Red", TRACKNAME: "B2", DEST_STATION: "SHADY GROVE", DESTSTATIONCODE: "A15", DESCRIPTION: "Glenmont- Track 2;  Doors open right" }, geometry: { x: 0, y: 0 } }] });
+  await tick();
+  assert.strictEqual(w.MetroBoard.gis.trains.length, 1);
+  assert.strictEqual(w.MetroBoard.applyLive([T("RD", "Shady Grove", "3", "2", "B11")])[0].Min, "BRD");
+  assert.strictEqual(w.MetroBoard.gis.trains[0].doors, "right");
+  assert.strictEqual(typeof w[firstCb], "function", "a late reply to the superseded request finds a no-op, not a missing function");
+  w[firstCb]({});   // must not throw
+  // parseDesc: station names with dashes split on "- Track", not the first dash
+  const pd = w.MetroBoard.gis.parseDesc;
+  assert.strictEqual(pd("Franconia-Springfield- Track 2;  motion;").station, "Franconia-Springfield");
+  assert.strictEqual(pd("Franconia-Springfield- Track 2;  motion;").motion, true);
+  same([pd("Fort Totten Upper- Track 1;").doors, pd("Fort Totten Upper- Track 1;").station, pd("Fort Totten Upper- Track 1;").track], [null, "Fort Totten Upper", "1"]);
+  assert.strictEqual(pd("Farragut West- Track 1;  Doors operating manually; Doors open bothsides").doors, "both");
+  assert.strictEqual(pd("Farragut West- Track 1;  Doors operating manually; Doors open bothsides").manual, true);
+  assert.strictEqual(pd(null), null, "null between stations");
 
   console.log("board harness: all checks passed");
   process.exit(0);

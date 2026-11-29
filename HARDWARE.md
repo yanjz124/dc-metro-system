@@ -48,8 +48,11 @@ and reconnects every 10 s if the socket drops.
 
 `platform` is `1`, `2` or `mix` (both tracks in one list, as on an island-platform
 sign) and `code` is the station code of the level shown (`A01` for Metro Center's
-Red Line level, `C01` for its lower level). A frame always describes the first
-board on screen.
+Red Line level, `C01` for its lower level). A frame always describes one platform:
+platform 1, or the platform selected in settings, of the first level shown. With
+both platforms stacked, a board with no trains is not drawn on screen, but the frame
+stays on its platform (then `lines` is empty and only the header is lit) rather than
+switching to the other platform's trains.
 
 An ESP32 running a WebSocket server (for example `WebSocketsServer` from the
 arduinoWebSockets library) can decode `pixels` with any base64 routine and copy it

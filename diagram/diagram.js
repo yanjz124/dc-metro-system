@@ -388,9 +388,16 @@
   $("offlist").addEventListener("click", (e) => {
     const d = e.target.closest ? e.target.closest(".train") : null;
     if (!d) return;
+    clearSelection();
     selected = { type: "train", id: d.dataset.train };
     renderTrains();
   });
+  // Drop the current selection and its circuit highlight (the markers are re-rendered by the caller).
+  function clearSelection() {
+    selected = null;
+    svg.querySelectorAll(".trk.sel").forEach((x) => x.classList.remove("sel"));
+    $("detailBody").className = "muted"; $("detailBody").textContent = "Click a circuit or a train.";
+  }
 
   // ---------- details ----------
   function circuitRow(id) {
@@ -423,7 +430,7 @@
         "<tr><td>Direction</td><td>" + t.DirectionNum + (t.DirectionNum === 1 ? " (toward the right end)" : " (toward the left end)") + "</td></tr>" +
         "<tr><td>Circuit</td><td>" + t.CircuitId + (on ? "<br>" + on.map((o) => o.line + " track " + o.track + " #" + o.i).join("<br>") : " (off route)") + "</td></tr>" +
         "<tr><td>At location</td><td>" + t.SecondsAtLocation + " s</td></tr>" +
-        (g ? "<tr><td>GIS</td><td>" + (g.at ? Metro.esc(g.at.station) + " track " + g.at.track + (g.at.doors ? " · doors open " + g.at.doors : g.at.motion ? " · moving" : " · in station limits") : "between stations") +
+        (g ? "<tr><td>GIS</td><td>" + (g.at ? Metro.esc(g.at.station) + (g.at.track ? " track " + g.at.track : "") + (g.at.doors ? " · doors open " + g.at.doors : g.at.motion ? " · moving" : " · in station limits") : "between stations") +
           "<br>track " + Metro.esc(g.track) + " · heading " + Math.round(g.heading || 0) + "° · " + Metro.esc(g.time) + "</td></tr>" : "<tr><td>GIS</td><td class=\"muted\">not in feed</td></tr>") +
         "</table>";
     }
@@ -459,8 +466,8 @@
     svg.addEventListener("click", (e) => {
       if (suppressClick) { suppressClick = false; return; }
       const r = e.target.closest ? e.target.closest("[data-c], [data-train]") : null;
-      svg.querySelectorAll(".trk.sel").forEach((x) => x.classList.remove("sel"));
-      if (!r) { selected = null; $("detailBody").className = "muted"; $("detailBody").textContent = "Click a circuit or a train."; renderTrains(); return; }
+      clearSelection();
+      if (!r) { renderTrains(); return; }
       if (r.dataset.train) selected = { type: "train", id: r.dataset.train };
       else { selected = { type: "circuit", id: +r.dataset.c }; for (const x of rects.get(+r.dataset.c) || []) x.classList.add("sel"); }
       renderTrains();
@@ -470,13 +477,15 @@
     $("zout").addEventListener("click", () => zoom(0.8));
     $("zfit").addEventListener("click", fit);
     window.addEventListener("resize", () => { if (fitted === "fit") fit(); else if (fitted === "initial") initialZoom(); });
-    // Wheel: ctrl (or a pinch, which browsers report as ctrl+wheel) zooms; a plain
-    // vertical wheel scrolls sideways when the diagram is wider than the view;
-    // trackpad horizontal deltas are left to the browser.
+    // Wheel: ctrl (or a pinch, which browsers report as ctrl+wheel) zooms about the pointer.
+    // A plain vertical wheel scrolls sideways only when the diagram fits vertically and is
+    // wider than the view (single-line mode); when it is taller (all lines) the browser
+    // keeps vertical scrolling and shift+wheel scrolls sideways natively. Trackpad
+    // horizontal deltas are left to the browser.
     const sc = $("scroller");
     sc.addEventListener("wheel", (e) => {
-      if (e.ctrlKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : 0.8); return; }
-      if (e.deltaX || sc.scrollWidth <= sc.clientWidth) return;
+      if (e.ctrlKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - sc.getBoundingClientRect().left); return; }
+      if (e.deltaX || e.shiftKey || sc.scrollWidth <= sc.clientWidth || sc.scrollHeight > sc.clientHeight) return;
       e.preventDefault();
       sc.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * sc.clientWidth : e.deltaY;
     }, { passive: false });
@@ -488,15 +497,29 @@
       if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; sc.classList.add("dragging"); }
       if (drag.moved) { sc.scrollLeft = drag.sl - dx; sc.scrollTop = drag.st - dy; }
     });
-    window.addEventListener("mouseup", () => { if (drag && drag.moved) suppressClick = true; drag = null; sc.classList.remove("dragging"); });
+    window.addEventListener("mouseup", () => {
+      // The click that follows a drag fires synchronously after mouseup, so the flag can be
+      // dropped on the next tick: a drag ending outside the svg must not swallow the next real click.
+      if (drag && drag.moved) { suppressClick = true; setTimeout(() => { suppressClick = false; }, 0); }
+      drag = null; sc.classList.remove("dragging");
+    });
     document.addEventListener("keydown", (e) => {
-      if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-      if (e.key === "Escape" && selected) { selected = null; svg.querySelectorAll(".trk.sel").forEach((x) => x.classList.remove("sel")); $("detailBody").className = "muted"; $("detailBody").textContent = "Click a circuit or a train."; renderTrains(); }
+      if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave ctrl+F (find) and friends alone
+      if (e.key === "Escape" && selected) { clearSelection(); renderTrains(); }
       if (e.key === "f" || e.key === "F") { e.preventDefault(); if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
     });
   }
   let fitted = "initial", suppressClick = false;
-  function zoom(f) { fitted = false; cellW = Math.min(16, Math.max(1.2, cellW * f)); draw(); }
+  // Zoom keeping the diagram point under anchorX (px from the scroller's left edge; default its
+  // middle) where it is, so zooming in does not run off to the left end of the lines.
+  function zoom(f, anchorX) {
+    const sc = $("scroller");
+    if (anchorX == null) anchorX = sc.clientWidth / 2;
+    const before = cellW, i = (sc.scrollLeft + anchorX - LEFT) / before;   // circuits from the margin to the anchor
+    fitted = false; cellW = Math.min(16, Math.max(1.2, cellW * f)); draw();
+    sc.scrollLeft = Math.max(0, i * cellW + LEFT - anchorX);
+  }
   // "fit": the whole line in the window, however dense. Initial view: fit, but never
   // below the legible minimum (labels readable; scroll sideways instead).
   function fit() { cellW = fitWidth(); fitted = "fit"; draw(); }
@@ -570,7 +593,7 @@
   }
   function updateStatus() {
     const n = positions.length, onMain = positions.filter((t) => onRoute.has(t.CircuitId)).length;
-    let s = n + " trains (" + onMain + " on the mainline)" + (lastPosOk ? " · " + Metro.fmtTime(lastPosOk) : "");
+    let s = n + " trains (" + onMain + " on the main line)" + (lastPosOk ? " · " + Metro.fmtTime(lastPosOk) : "");
     if (posErr) s += " · positions: " + posErr + " (retry " + Math.round(posDelay / 1000) + " s)";
     if (gisErr) s += " · GIS: " + gisErr;
     Metro.status(s, !!(posErr || gisErr));

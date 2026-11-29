@@ -209,4 +209,92 @@ const at = (doors, motion, station = "C03", track = "1") => ({ station, track, d
   console.log("13 live view         ok");
 }
 
+// 14. Numeric train ids (the GIS ITT may arrive as a number): seen/vanished bookkeeping still works
+{
+  const rec = mk(); sec = 0;
+  tick(rec, [T(336, at("left", false))]);
+  let r = tick(rec, [T(336, at("left", false))]); assert.strictEqual(kinds(r), " / ");   // seen: no phantom departure
+  assert.strictEqual(rec.live(sec * 1000).length, 1);
+  for (let i = 0; i < 5; i++) r = tick(rec, []);                                          // gone 20 s
+  assert.strictEqual(kinds(r), "doors_close,departure / dwell=4,limits=4");
+  assert.strictEqual(r.events[1].vanished, true);
+  console.log("14 numeric ids       ok");
+}
+
+// 15. Missed polls: nothing observed for 30 s (fetch errors) -> the next transition is timed only roughly
+{
+  const rec = mk(); sec = 0;
+  tick(rec, [T("20", null, { x: 400 }), T("21", at("right", false))]);
+  tick(rec, [T("20", null, { x: 300 }), T("21", at("right", false))]);
+  sec += 30;   // seven polls failed
+  let r = tick(rec, [T("20", at(null, false), { x: 100 }), T("21", null, { x: 500 })]);
+  const byId = (id) => r.events.filter((e) => e.trainId === id);
+  assert.strictEqual(byId("20").map((e) => e.kind).join(), "in_limits");
+  assert.strictEqual(byId("20")[0].inferred, true);                 // entered some time in the gap
+  assert.strictEqual(rec.live(sec * 1000)[0].entryInferred, true);
+  assert.strictEqual(byId("21").map((e) => e.kind).join(), "doors_close,departure");
+  assert.ok(byId("21").every((e) => e.inferred));
+  assert.ok(r.intervals.every((i) => i.inferred), "dwell and limits ended inside the gap");
+  // the train that entered during the gap leaves normally afterwards: departure and limits not inferred by the gap,
+  // but the limits interval still carries the inferred entry
+  r = tick(rec, [T("20", at(null, false), { x: 0 })]);
+  r = tick(rec, [T("20", null, { x: -300 })]);
+  assert.strictEqual(r.events[0].kind, "departure"); assert.strictEqual(r.events[0].inferred, false);
+  assert.strictEqual(r.intervals[0].inferred, true);
+  // a doors-open first seen after a gap: the dwell is inferred even though the close is seen
+  const rec2 = mk(); sec = 0;
+  tick(rec2, [T("22", at(null, false), { x: 100 })]);
+  tick(rec2, [T("22", at(null, false), { x: 0 })]);
+  sec += 20;
+  r = tick(rec2, [T("22", at("left", false), { x: 0 })]);
+  assert.strictEqual(r.events.map((e) => e.kind).join(), "stopped,doors_open"); assert.strictEqual(r.events[1].inferred, true);
+  r = tick(rec2, [T("22", at(null, false), { x: 0 })]);
+  assert.strictEqual(kinds(r), "doors_close / dwell=4"); assert.strictEqual(r.events[0].inferred, false); assert.strictEqual(r.intervals[0].inferred, true);
+  console.log("15 missed polls      ok");
+}
+
+// 16. Timestamps: the hand parser handles noon and midnight, seconds optional, other formats fall back
+{
+  assert.ok(Recorder.gisMs("11/28/2026 11:59:59 AM") < Recorder.gisMs("11/28/2026 12:00:01 PM"));
+  assert.ok(Recorder.gisMs("11/28/2026 11:59:59 PM") < Recorder.gisMs("11/29/2026 12:00:01 AM"));
+  assert.strictEqual(Recorder.gisMs("11/28/2026 12:00:00 AM"), new Date(2026, 10, 28, 0, 0, 0).getTime());
+  assert.strictEqual(Recorder.gisMs("11/28/2026 12:00:00 PM"), new Date(2026, 10, 28, 12, 0, 0).getTime());
+  assert.strictEqual(Recorder.gisMs("11/28/2026 15:04:05"), new Date(2026, 10, 28, 15, 4, 5).getTime());
+  assert.strictEqual(Recorder.gisMs("11/28/2026 3:04 PM"), new Date(2026, 10, 28, 15, 4, 0).getTime());
+  assert.strictEqual(Recorder.gisMs("2026-11-28T20:04:05Z"), Date.UTC(2026, 10, 28, 20, 4, 5));
+  assert.strictEqual(Recorder.gisMs("garbage"), 0);
+  console.log("16 timestamp edge    ok");
+}
+
+// 17. Station name index against the real station list and the GIS station layer
+{
+  const fs = require("fs"), path = require("path"), vm = require("vm");
+  const root = path.join(__dirname, "..");
+  const STN = vm.runInNewContext(fs.readFileSync(path.join(root, "stations.js"), "utf8") + ";STATIONS", {});
+  const gisStations = JSON.parse(fs.readFileSync(path.join(root, "data", "stations-gis.json"), "utf8"));
+  const idx = Recorder.stationIndex(STN, gisStations.map((g) => [g.name, g.code]));
+  const code = (name, track) => { const s = idx.find(name); return s ? Recorder.codeFor(s, track) : null; };
+  // spellings seen in DESCRIPTION (GIS-FEED.md) and in the GIS station layer
+  assert.strictEqual(code("Farragut West", "C1"), "C03");
+  assert.strictEqual(code("Franconia-Springfield", "J2"), "J03");
+  assert.strictEqual(code("Fort Totten Upper", "E1"), "E06");
+  assert.strictEqual(code("Fort Totten Lower", "B2"), "B06");
+  assert.strictEqual(code("Fort Totten", "B1"), "B06");
+  assert.strictEqual(code("Georgia Avenue", "E1"), "E05");
+  assert.strictEqual(code("Gallery Place-Chinatown", "F1"), "F01");
+  assert.strictEqual(code("Gallery Place", "B2"), "B01");
+  assert.strictEqual(code("Shaw-Howard University", "E2"), "E02");
+  assert.strictEqual(code("West Falls Church-VT/UVA", "K1"), "K06");
+  assert.strictEqual(code("L'Enfant Plaza", "D2"), "D03");
+  assert.strictEqual(code("L'Enfant Plaza", "F1"), "F03");
+  assert.strictEqual(code("Metro Center", "CO_A-1"), "A01");     // crossover code keeps its letter
+  assert.strictEqual(code("Metro Center", null), "A01");         // no track: first code
+  assert.strictEqual(code("Mt Vernon Sq", "E1"), "E01");
+  assert.strictEqual(idx.find("Nowhere Yard"), null);
+  assert.strictEqual(idx.find(""), null);
+  // every GIS station layer name resolves to its own code
+  for (const g of gisStations) { const s = idx.find(g.name); assert.ok(s && s.c.includes(g.code), "GIS name " + g.name + " -> " + (s && s.c)); }
+  console.log("17 station index     ok");
+}
+
 console.log("all recorder tests passed");

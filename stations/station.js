@@ -26,7 +26,8 @@
     let t = String(b || "").trim();
     if (!t) return "stop " + id;
     t = t.replace(/^bus\s+bay\s+/i, "Bay ").replace(/^bay\s+/i, "Bay ");
-    return t.replace(/\(([^)]*)\)/g, (m, inner) => "(" + inner.toLowerCase().replace(/[a-z]/g, (c) => c.toUpperCase()) + ")");
+    t = t.replace(/^Bay (\w{1,3})/, (m, x) => "Bay " + x.toUpperCase());   // "bay b" -> "Bay B"
+    return t.replace(/\(([^)]*)\)/g, (m, inner) => "(" + inner.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) + ")");
   }
   function bayKey(b) { return bayName(b, "").replace(/\d+/g, (n) => n.padStart(4, "0")).toUpperCase(); }
 
@@ -90,7 +91,8 @@
     const planBays = bays.filter((b) => Metro.distM(b.x, b.y, st.x, st.y) <= 250);
     const ground = [...new Set(gis.map((g) => g.ground))].map((g) => (g || "").toLowerCase().replace(" station", "")).join(" / ");
     const addr = gis[0] ? title(gis[0].addr) : "";
-    Metro.status(ents.length + " entrances · " + plats.length + " platform" + (plats.length === 1 ? "" : "s") + " · " + bays.length + " bus bays");
+    const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+    Metro.status(plural(ents.length, "entrance") + " · " + plural(plats.length, "platform") + " · " + plural(bays.length, "bus bay"));
 
     $("main").innerHTML = '<div class="wrap">' +
       "<h1>" + Metro.esc(st.n) + " " + st.l.map(Metro.lineBadge).join(" ") + '<span class="codes">' + codes.join(" · ") + "</span></h1>" +
@@ -101,6 +103,7 @@
       (bays.length ? '<a href="../bus/?station=' + st.c[0] + '">Bus bays (' + bays.length + ")</a>" : "") +
       '<a class="secondary" href="../map/?station=' + st.c[0] + '">Live map</a>' +
       '<a class="secondary" href="../diagram/?station=' + st.c[0] + '">Track diagram</a>' +
+      '<a class="secondary" href="../stats/?station=' + st.c[0] + '">Dwell &amp; headways</a>' +
       "</div>" +
       '<div class="grid">' +
       '<div class="card"><h2>Plan</h2><svg id="plan" viewBox="0 0 600 420"></svg><div class="legend" id="legend"></div></div>' +
@@ -119,10 +122,12 @@
       "</tbody></table>";
   }
 
-  // Plan: platform polygons, entrances numbered, bus bays, station point. Equirectangular, meters, north up.
+  // Plan: platform polygons, entrances numbered, nearby bus bays, station point. Equirectangular
+  // (Metro.toXY: meters, y down), north up. Only `bays` (within 250 m) are framed and drawn; the
+  // far ones in `allBays` would zoom the plan out until the platform is a sliver, so the legend
+  // just counts them.
   function drawPlan(st, plats, ents, bays, allBays) {
-    const planBays = bays;
-    bays = allBays || bays;
+    allBays = allBays || bays;
     const svg = $("plan");
     const pts = [];
     for (const p of plats) for (const r of p.rings) for (const q of r) pts.push(q);
@@ -145,7 +150,8 @@
       '<text x="' + pad + '" y="' + (H - 20) + '" fill="#9fb0d8" font-size="11">' + barM + " m</text>" +
       '<text x="' + (W - pad) + '" y="' + (H - 18) + '" fill="#9fb0d8" font-size="11" text-anchor="end">N &#8593;</text>';
     for (const p of plats) {
-      const col = Metro.LINES[LINE_FULL[(p.line || "").toUpperCase()]] ? Metro.LINES[LINE_FULL[p.line.toUpperCase()]].color : "#6b7aa8";
+      const ln = Metro.LINES[LINE_FULL[(p.line || "").trim().toUpperCase()]];   // "GREEN, YELLOW" (shared) stays gray
+      const col = ln ? ln.color : "#6b7aa8";
       for (const r of p.rings) out += '<polygon points="' + r.map((q) => P(q[0], q[1]).join(",")).join(" ") + '" fill="' + col + '" fill-opacity="0.55" stroke="' + col + '" stroke-width="1.5"><title>Platform · ' + Metro.esc(p.name) + " (" + Metro.esc(p.line) + ")</title></polygon>";
     }
     for (const b of bays) { const [x, y] = P(b.x, b.y); out += '<rect x="' + (x - 5) + '" y="' + (y - 5) + '" width="10" height="10" fill="#ffd100" stroke="#061a48"><title>' + Metro.esc(bayName(b.bay, b.id)) + "</title></rect>"; }
@@ -157,10 +163,11 @@
     });
     { const [x, y] = P(st.x, st.y); out += '<circle cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="2 2"><title>Station point (WMATA API)</title></circle>'; }
     svg.innerHTML = out;
-    $("legend").innerHTML = '<i style="background:#6b7aa8"></i>platform (colored by line) &nbsp; <i style="background:#fff"></i>entrance (numbered as in the table) &nbsp; ' +
+    const far = allBays.length - bays.length;
+    $("legend").innerHTML = '<i style="background:#6b7aa8"></i>platform (colored by line; gray when shared by several lines) &nbsp; <i style="background:#fff"></i>entrance (numbered as in the table) &nbsp; ' +
       '<i style="background:#2a5bb8"></i>entrance with elevator &nbsp; <i style="background:#ffd100;border-radius:0"></i>bus bay' +
       (plats.length ? "" : " &nbsp; <span class=\"err\">no platform polygon for this station</span>") +
-      (bays.length > planBays.length ? " &nbsp; <span class=\"muted\">" + (bays.length - planBays.length) + " bus stop" + (bays.length - planBays.length === 1 ? "" : "s") + " more than 250 m away not drawn</span>" : "");
+      (far > 0 ? " &nbsp; <span class=\"muted\">" + far + " bus stop" + (far === 1 ? "" : "s") + " more than 250 m away not drawn</span>" : "");
   }
 
   (async () => {

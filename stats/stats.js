@@ -33,13 +33,15 @@
       if (!records.length) return;
       if (useLocal) {
         const all = lsAll().concat(records);
-        while (all.length > CAP / 10) all.shift();
+        const dropped = Math.max(0, all.length - CAP / 10);
+        all.splice(0, dropped);
         localStorage.setItem(LS_KEY, JSON.stringify(all));
-        return;
+        return dropped;
       }
       const os = tx(STORE, "readwrite");
       for (const r of records) os.add(r);
       await new Promise((res, rej) => { os.transaction.oncomplete = res; os.transaction.onerror = () => rej(os.transaction.error); });
+      return 0;
     }
     async function all() {
       if (useLocal) return lsAll();
@@ -47,20 +49,22 @@
     }
     function lsAll() { try { return JSON.parse(localStorage.getItem(LS_KEY) || "[]"); } catch (_) { return []; } }
     async function count() { return useLocal ? lsAll().length : reqP(tx(STORE).count()); }
+    // Over the cap: delete the oldest records (lowest keys) down to 95% of it. Returns how many went.
     async function trim() {
-      if (useLocal) return;
+      if (useLocal) return 0;
       const n = await count();
-      if (n <= CAP) return;
-      let toDelete = n - CAP + Math.floor(CAP * 0.05);
+      if (n <= CAP) return 0;
+      let toDelete = n - CAP + Math.floor(CAP * 0.05), deleted = 0;
       await new Promise((res) => {
         const req = tx(STORE, "readwrite").openCursor();
         req.onsuccess = () => {
           const c = req.result;
           if (!c || toDelete-- <= 0) return res();
-          c.delete(); c.continue();
+          c.delete(); deleted++; c.continue();
         };
         req.onerror = () => res();
       });
+      return deleted;
     }
     async function clear() {
       if (useLocal) { localStorage.removeItem(LS_KEY); localStorage.removeItem(LS_META); return; }
@@ -79,15 +83,21 @@
     return { open, add, all, count, trim, clear, getMeta, setMeta, get local() { return useLocal; } };
   })();
 
-  // ---------- station resolution (same rule as the board) ----------
+  // ---------- station resolution ----------
+  // The feed names the station whose limits the train is in; that name is the key, because
+  // it stays the same for the whole visit. Position alone would flip between "GIS:<name>"
+  // and a code as the train nears the station point (limits reach past 300 m), which the
+  // recorder would count as a departure and a new entry. Position is only the fallback
+  // for a name the index does not know; an unknown name then stays "GIS:<name>" throughout.
+  // The GIS station layer's spellings are added as aliases once data/stations-gis.json loads.
+  let stationIdx = Recorder.stationIndex(STATIONS);
+  Metro.data("stations-gis").then((gis) => { stationIdx = Recorder.stationIndex(STATIONS, gis.map((g) => [g.name, g.code])); }).catch(() => {});
   function resolve(t) {
-    const s = (t.lon != null && t.lat != null) ? Metro.nearestStation(t.lon, t.lat, 300) : null;
-    if (s && t.track) {
-      const code = s.c.find((c) => c[0] === t.track[0]);
-      if (code) return { code, name: s.n };
-    }
-    const name = t.at && t.at.station ? t.at.station : "unknown";
-    return { code: "GIS:" + name, name };
+    const name = t.at && t.at.station ? t.at.station : "";
+    let s = stationIdx.find(name);
+    if (!s && !name && t.lon != null && t.lat != null) s = Metro.nearestStation(t.lon, t.lat, 300);
+    if (s) return { code: Recorder.codeFor(s, t.track), name: s.n };
+    return { code: "GIS:" + (name || "unknown"), name: name || "unknown" };
   }
   function codesOf(code) { const s = Metro.station(code); return s ? s.c : [code]; }
 
@@ -98,7 +108,8 @@
   let eventCount = 0, intervalCount = 0;   // kept incrementally; renderRun ticks every second
   let recording = true;
   let sessionStart = Date.now(), sessionAccum = 0, previousTotal = 0;
-  let stationFilter = "";
+  const params = new URLSearchParams(location.search);
+  let stationFilter = Metro.station(params.get("station") || "") ? Metro.station(params.get("station")).c[0] : "";
   let lastGood = null;       // last successful poll time
   let pollCount = 0, staleCount = 0;
 
@@ -108,14 +119,21 @@
     '<select id="stationFilter"><option value="">All stations</option></select>');
   const filterSel = document.getElementById("stationFilter");
   for (const s of STATIONS) { const o = document.createElement("option"); o.value = s.c[0]; o.textContent = s.n; filterSel.appendChild(o); }
-  filterSel.addEventListener("change", () => { stationFilter = filterSel.value; renderTables(); });
+  filterSel.value = stationFilter;
+  filterSel.addEventListener("change", () => {
+    stationFilter = filterSel.value;
+    const q = new URLSearchParams(location.search);
+    if (stationFilter) q.set("station", stationFilter); else q.delete("station");
+    history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q.toString() : ""));
+    renderTables(); renderLive();
+  });
 
   document.getElementById("recBtn").addEventListener("click", () => {
     recording = !recording;
     const b = document.getElementById("recBtn");
     b.textContent = recording ? "Pause" : "Record";
     b.classList.toggle("on", recording);
-    if (recording) { sessionStart = Date.now(); rec.reset(); if (poller) poller.now(); }
+    if (recording) { sessionStart = Date.now(); rec.reset(); seedOpens(); if (poller) poller.now(); }
     else { sessionAccum += Date.now() - sessionStart; saveRuntime(); }
     renderLive();
   });
@@ -147,7 +165,8 @@
     const fresh = r.events.map((e) => Object.assign({ rec: "event" }, e)).concat(r.intervals.map((i) => Object.assign({ rec: "interval" }, i)));
     if (fresh.length) {
       for (const f of fresh) { records.push(f); if (f.rec === "event") eventCount++; else intervalCount++; }
-      store.add(fresh).then(() => { if (pollCount % 50 === 0) store.trim(); }).catch((e) => Metro.status("could not save: " + e.message, true));
+      store.add(fresh).then((dropped) => { forget(dropped); if (pollCount % 50 === 0) return store.trim().then(forget); })
+        .catch((e) => Metro.status("could not save: " + e.message, true));
       renderTables();
     }
     const live = rec.live(now);
@@ -155,6 +174,15 @@
     renderLive(live);
     if (pollCount % 8 === 0) saveRuntime();
   }
+
+  // The store dropped its n oldest records (same order as `records`): drop them here too, so
+  // memory does not outgrow the cap over a long session and the counts stay those of the store.
+  function forget(n) {
+    if (!n) return;
+    for (const r of records.splice(0, n)) { if (r.rec === "event") eventCount--; else intervalCount--; }
+    renderRun();
+  }
+  function seedOpens() { rec.seedOpens(records.filter((r) => r.rec === "event" && r.kind === "doors_open")); }
 
   // ---------- runtime accounting ----------
   function runtimeMs() { return sessionAccum + (recording ? Date.now() - sessionStart : 0); }
@@ -192,11 +220,13 @@
     const total = previousTotal + runtimeMs();
     $("runinfo").innerHTML = "Recorder <b>" + (recording ? "running" : "paused") + "</b>: " + fmtDur(runtimeMs()) + " this session, " +
       fmtDur(total) + " in total across sessions · " + eventCount + " events, " + intervalCount + " intervals stored" +
-      (staleCount ? " · " + staleCount + " stale polls skipped" : "") + ".";
+      (staleCount ? " · " + staleCount + " stale polls skipped" : "") +
+      (recording && lastGood && Date.now() - lastGood > 5 * POLL_MS ? ' · <span class="err">last good poll ' + fmtDur(Date.now() - lastGood) + " ago</span>" : "") + ".";
   }
 
   const STATE_TAG = { "doors open": "open", standing: "stand", leaving: "moving", moving: "moving", "in limits": "" };
   function renderLive(live) {
+    if (document.hidden && !live) return;   // the 1 s tick has nothing to show to a hidden tab
     const now = Date.now();
     live = (live || rec.live(now)).filter((l) => matchesFilter({ station: l.station })).sort((a, b) => a.stationName.localeCompare(b.stationName) || String(a.track).localeCompare(String(b.track)));
     const tb = $("live").querySelector("tbody");
@@ -288,8 +318,8 @@
       const t = new Date(e.ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
       let what = { in_limits: "entered station limits", stopped: "stopped", doors_open: "doors open", doors_close: "doors closed", departure: "left station limits" }[e.kind] || e.kind;
       if (e.kind === "doors_open") what += " " + (e.side || "") + (e.manual ? " (manual)" : "");
-      if (e.kind === "stopped" && e.evidence) what += " (" + e.evidence + ")";
-      if (e.inferred) what += e.kind === "in_limits" ? " (already there when recording started)" : " (inferred)";
+      if (e.kind === "stopped") what += e.evidence === "legacy" ? " (old record: not measured, bare station state)" : e.evidence ? " (" + e.evidence + ")" : "";
+      if (e.inferred) what += e.kind === "in_limits" ? " (entry time unknown)" : " (time inferred)";
       if (e.vanished) what += " (left feed)";
       return "<li>" + t + " · " + Metro.lineBadge(e.line) + " " + Metro.esc(e.cars) + " to " + Metro.esc(e.dest ? Metro.stationName(e.dest) : (e.destName || "?")) +
         " · <b>" + Metro.esc(stationLabel(e.station)) + "</b> " + Metro.esc(e.track) + " · " + Metro.esc(what) + "</li>";
@@ -300,7 +330,7 @@
 
   // ---------- CSV export ----------
   function csv(rows, cols) {
-    const q = (v) => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const q = (v) => { v = v == null ? "" : String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     return cols.join(",") + "\n" + rows.map((r) => cols.map((c) => q(c === "time" ? new Date(r.ts).toISOString() : c === "stationName" ? stationLabel(r.station) : r[c])).join(",")).join("\n") + "\n";
   }
   function download(name, text) {
@@ -326,10 +356,12 @@
       // records written before the station-limits rework used these names
       if (r.kind === "platform") r.kind = "limits";
       if (r.kind === "arrival") r.kind = "in_limits";
+      // the old recorder called every bare "at station" state a stop; those carry no evidence
+      if (r.kind === "stopped" && !r.evidence) r.evidence = "legacy";
       if (r.rec === "event") eventCount++; else intervalCount++;
     }
     // Remember the last door opening per station/track/line so the first headway after a reload is not lost.
-    rec.seedOpens(records.filter((r) => r.rec === "event" && r.kind === "doors_open"));
+    seedOpens();
     previousTotal = await store.getMeta("totalMs", 0);
     renderTables(); renderLive();
     poller = Metro.poll(pollOnce, POLL_MS);

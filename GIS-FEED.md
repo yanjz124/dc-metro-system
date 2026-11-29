@@ -81,19 +81,23 @@ whole set, it is small.
 ## Using it from a static page
 
 The server sends **no CORS header**, so `fetch()` from github.io is blocked. But
-it honours `callback=`, so JSONP works:
+it honors `callback=`, so JSONP works:
 
 ```html
 <script src="https://gisservices.wmata.com/.../0/query?where=1%3D1&outFields=*&outSR=4326&f=json&callback=onTrains"></script>
 ```
 
 The board does exactly this (`gis.js`): every 4 s it asks for trains within 300 m
-of the selected station, keeps those whose `TRACKNAME` letter matches one of the
-station's codes, and promotes the matching prediction row to `BRD` when the doors
-are open or `ARR` when the train is in motion and due. Matching is by destination
-name (`DEST_STATION` against the prediction's `Destination`, both normalized),
-because the prediction API's `DestinationCode` is null about half the time. After
-three failures it backs off to one try a minute, so a dead server costs nothing.
+of the selected station, keeps those whose `TRACKNAME` is a main track (`B2`, not a
+crossover code) whose letter matches one of the station's codes, and promotes the
+matching prediction row to `BRD` when the doors are open, or to `ARR` when the
+train is within the station's limits in any state and the row shows 1 min. Matching
+is by destination code when both sides carry one, otherwise by destination name
+(`DEST_STATION` against the prediction's `Destination`, both normalized), because
+the prediction API's `DestinationCode` is null about half the time. A train with
+open doors claims its row before an approaching train of the same line and
+destination. After three failures it backs off to one try a minute, so a dead
+server costs nothing; the poll also pauses while the tab is hidden.
 A Cloudflare Worker would still be the cleaner option for caching or to hide the
 dependency.
 

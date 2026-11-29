@@ -90,7 +90,8 @@ const Hardware = (function () {
     disconnect();
     if (!/^wss?:\/\//.test(url)) { statusCb("hardware: WebSocket URL must start with ws:// or wss://"); return; }
     mode = "ws"; wsUrl = url;
-    try { ws = new WebSocket(url); } catch (e) { statusCb("hardware: " + e.message); return; }
+    statusCb("hardware: connecting to " + url + "…");   // disconnect() above said "off"
+    try { ws = new WebSocket(url); } catch (e) { mode = "none"; statusCb("hardware: " + e.message); return; }
     ws.onopen = () => { statusCb("hardware: WebSocket connected"); if (lastFrame) ws.send(JSON.stringify(lastFrame)); };
     ws.onclose = () => { statusCb("hardware: WebSocket closed, retrying in 10 s"); if (mode === "ws") setTimeout(() => { if (mode === "ws" && wsUrl === url) connectWs(url); }, 10000); };
     ws.onerror = () => statusCb("hardware: WebSocket error");
