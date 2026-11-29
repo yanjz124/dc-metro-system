@@ -44,6 +44,8 @@ function makeDom(query, storedBoard) {
   win.fetch = (url, opts) => new Promise((resolve, reject) => {
     const req = { url, opts, resolve, reject };
     if (opts && opts.signal) opts.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    // The alerts poll (Incidents) is not what the refresh tests count; answer it empty.
+    if (/Incidents/.test(String(url))) { resolve({ ok: true, status: 200, json: async () => ({ Incidents: [] }) }); return; }
     win.fetchQueue.push(req);
   });
   return win;

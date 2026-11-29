@@ -238,6 +238,19 @@
     ROCKVILLE: "Rockville", WFALLSCH: "W Falls Ch", WESTFALLSCHURCH: "W Falls Ch",
     RHODEISLANDAVE: "Rhode Is Ave", RHODEISLANDAVENUE: "Rhode Is Ave", BALLSTON: "Ballston", BALLSTONMU: "Ballston",
   };
+  // What the real sign prints. WMATA documents the API's Destination field as "similar
+  // to what is displayed on the signs at stations": the short form en route ("New
+  // Crlton") and the full name in capitals at a terminal ("NEW CARROLLTON"), which is
+  // also how the terminal screens read. Shown verbatim; destText() below is the
+  // normalized form used only for matching and for the LED abbreviations.
+  function signDest(t) {
+    return String(t.Destination || t.DestinationName || "").replace(/\s+/g, " ").trim();
+  }
+  // A terminal shows departures: every destination in capitals (the feed's own signal).
+  function isTerminalList(list) {
+    return list.length > 0 && list.every((t) => { const d = signDest(t); return /[A-Z]/.test(d) && d === d.toUpperCase(); });
+  }
+
   function destText(t) {
     const raw = t.Destination || t.DestinationName || "";
     const key = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -262,7 +275,7 @@
       "<tr>" +
       '<td class="ln"><span class="bullet ' + line + '">' + (line === "NA" ? "–" : BULLET[line]) + "</span></td>" +
       '<td class="' + carCls + '">' + esc(car) + "</td>" +
-      '<td class="dest">' + esc(destText(t)) + "</td>" +
+      '<td class="dest">' + esc(signDest(t)) + "</td>" +
       '<td class="min">' + esc(min) + "</td>" +
       "</tr>"
     );
@@ -283,6 +296,41 @@
     boardsEl.innerHTML = groups.map(({ list }) => boardHtml(list)).join("");
     fitLcd(groups.length);
   }
+
+  // ---------- terminal departure screen ----------
+  // At a terminal the real screen is not the list: it shows the next departure as
+  // four centered lines ("ORANGE LINE / NEW CARROLLTON / LEAVING / 15 MINUTES") with
+  // the line bullet at the left and an alert band along the bottom.
+  const LINE_NAME = { RD: "RED", OR: "ORANGE", YL: "YELLOW", GR: "GREEN", BL: "BLUE", SV: "SILVER" };
+  let alertText = "wmata.com/metroalerts";
+  function terminalHtml(list) {
+    const t = list[0];
+    const line = LINE_RE.test(t.Line) ? t.Line : "NA";
+    const min = t.Min == null ? "" : String(t.Min);
+    const when = min === "BRD" ? "BOARDING" : min === "ARR" ? "ARRIVING" : min === "" ? "" : min + (min === "1" ? " MINUTE" : " MINUTES");
+    return (
+      '<section class="board terminal">' +
+      '<div class="tmain"><span class="tbullet ' + line + '">' + (line === "NA" ? "" : LINE_NAME[line][0]) + "</span>" +
+      '<div class="tlines"><div>' + (line === "NA" ? "" : LINE_NAME[line] + " LINE") + "</div><div>" + esc(signDest(t)) + "</div><div>LEAVING</div><div>" + esc(when) + "</div></div></div>" +
+      '<div class="tband">' + esc(alertText) + "</div>" +
+      "</section>"
+    );
+  }
+  function renderTerminal(groups) {
+    boardsEl.innerHTML = groups.map(({ list }) => terminalHtml(list)).join("");
+    document.documentElement.style.setProperty("--th", (window.innerHeight / groups.length).toFixed(1) + "px");
+  }
+  // The band carries the current rail alert for this station's lines, if any.
+  async function pollAlerts() {
+    try {
+      const d = await Metro.api("Incidents.svc/json/Incidents");
+      const lines = findStation(settings.station).l;
+      const hit = (d.Incidents || []).find((i) => (i.LinesAffected || "").split(";").map((s) => s.trim()).some((l) => lines.includes(l)));
+      const next = hit ? hit.Description : "wmata.com/metroalerts";
+      if (next !== alertText) { alertText = next; render(lastTrains, true); }
+    } catch (_) { /* keep the last text */ }
+  }
+  Metro.poll(pollAlerts, 120000);
 
   // Geometry from the photos: on a 16:9 screen the header plus five rows fill about
   // 85% of the height, leaving roughly one row of margin at the bottom. So each
@@ -437,7 +485,7 @@
   let lastRenderKey = "";
   function renderKey(station, groups) {
     return [settings.theme, rows(), window.innerWidth, window.innerHeight, station.c[0],
-      groups.map((g) => g.code + "/" + g.g + ":" + g.list.slice(0, rows()).map((t) => [t.Line, t.Car, destText(t), t.Min].join("|")).join(";")).join("#")].join("~");
+      groups.map((g) => g.code + "/" + g.g + ":" + g.list.slice(0, rows()).map((t) => [t.Line, t.Car, signDest(t), t.Min].join("|")).join(";")).join("#"), alertText].join("~");
   }
   function render(trains, force) {
     lastTrains = trains;
@@ -448,6 +496,7 @@
     lastRenderKey = key;
     document.body.dataset.theme = settings.theme;
     if (settings.theme === "led") renderLed(groups);
+    else if (groups.every((g) => isTerminalList(g.list))) renderTerminal(groups);
     else renderLcd(groups);
     document.title = station.n + " · Metro Board";
     publishFrame(station, groups);

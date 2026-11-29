@@ -100,7 +100,13 @@ from the predictions, including `ARR` and `BRD`. Trains are split by the API's
 `Group` field (platform side) and, at two-level stations, by level; one
 platform is shown by default. The API
 spells terminals several ways (`Shady Grove`, `Shady Grv`, `SHADY GROVE`), so
-destinations are normalized to the sign's spelling. The crowding icons on the
+destinations are shown exactly as the feed's `Destination` field, which WMATA
+documents as what the signs display: the short form en route (`New Crlton`) and
+the full name in capitals at a terminal (`NEW CARROLLTON`). When every train at
+the platform is a departure (all capitals, the feed's own signal for a terminal),
+the board switches to the terminal screen: four centered lines (`ORANGE LINE /
+NEW CARROLLTON / LEAVING / 15 MINUTES`) on black with the line bullet and an
+alert band showing the current rail alert for those lines. The crowding icons on the
 newer screens are not in any public feed, so they are omitted. The typeface on
 the real screens is Helvetica Bold; the page falls back to Arial Bold on
 Windows, which differs in small details.
@@ -152,6 +158,13 @@ Windows, which differs in small details.
 | `map/`, `diagram/`, `bus/`, `stats/`, `stations/` | One page each, self-contained apart from the shared files |
 | `GIS-FEED.md` | What is on WMATA's GIS server and how each page uses it |
 | `HARDWARE.md` | Frame formats for a physical LED board |
+
+## Deploying a change
+
+GitHub Pages caches each file for 10 minutes independently, so a browser can
+pair a fresh page with a stale script. Every page references its scripts and
+stylesheets with a `?v=` stamp; run `python bump-assets.py` before committing a
+change to any `.js` or `.css` file so the stamp moves with it.
 
 ## Running locally
 

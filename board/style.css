@@ -105,6 +105,36 @@ body.idle { cursor: none; }
 
 td.car.eight { color: var(--eight); }
 
+/* ---------- terminal departure screen (black, centered, alert band) ---------- */
+.board.terminal {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  color: #fff;
+  text-transform: uppercase;
+  text-align: center;
+}
+.board.terminal .tmain { flex: 1 1 0; display: flex; align-items: center; justify-content: center; position: relative; min-height: 0; }
+.board.terminal .tlines { font-size: calc(var(--th, 600px) * 0.095); line-height: 1.22; letter-spacing: -0.01em; padding: 0 calc(var(--th, 600px) * 0.18); }
+.board.terminal .tbullet {
+  position: absolute; left: calc(var(--th, 600px) * 0.07); top: 50%; transform: translateY(-50%);
+  width: calc(var(--th, 600px) * 0.09); height: calc(var(--th, 600px) * 0.09); line-height: calc(var(--th, 600px) * 0.09);
+  border-radius: 50%; font-size: calc(var(--th, 600px) * 0.05); color: #000; text-align: center;
+}
+.board.terminal .tbullet.RD { background: var(--RD); color: #fff; } .board.terminal .tbullet.OR { background: var(--OR); }
+.board.terminal .tbullet.YL { background: var(--YL); } .board.terminal .tbullet.GR { background: var(--GR); }
+.board.terminal .tbullet.BL { background: var(--BL); color: #fff; } .board.terminal .tbullet.SV { background: var(--SV); }
+.board.terminal .tband {
+  flex: 0 0 calc(var(--th, 600px) * 0.24);
+  margin: 0 calc(var(--th, 600px) * 0.05) calc(var(--th, 600px) * 0.04);
+  background: #cfcbe0; color: #fff; text-transform: none;
+  font-size: calc(var(--th, 600px) * 0.075); line-height: 1.15;
+  display: flex; align-items: center; justify-content: center; padding: 0 2%; overflow: hidden;
+  text-shadow: 0 0 1px rgba(0,0,0,.15);
+}
+
 /* ---------- LED: the classic dot-matrix signs ---------- */
 .board.led {
   flex: 1 1 0;
