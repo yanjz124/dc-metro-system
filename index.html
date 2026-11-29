@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DC Metro System</title>
 <meta name="description" content="Live views of the Washington Metrorail system built on WMATA's public feeds: platform signs, a live map, a control-room track diagram, bus boards, dwell statistics and station information. Static, front-end only.">
-<link rel="stylesheet" href="common.css?v=202611290230">
+<link rel="stylesheet" href="common.css?v=202611291446">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23061a48'/><circle cx='16' cy='16' r='10' fill='%23BF0D3E'/><text x='16' y='21' font-size='14' font-family='Arial' font-weight='700' fill='%23fff' text-anchor='middle'>M</text></svg>">
 <script>
   // Old bookmarks pointed the board at the site root: ?station=B10&group=1 etc.
@@ -22,6 +22,12 @@
   .strip .pill { background: var(--panel); border: 1px solid #1c2c5a; border-radius: 20px; padding: 6px 12px; color: var(--muted); font: inherit; font-size: 13px; }
   .strip button.pill { cursor: pointer; } .strip button.pill:hover { border-color: var(--accent); }
   .strip .pill b { color: #fff; font-weight: 700; }
+  .keycall { max-width: 1100px; margin: 14px auto 0; padding: 0 24px; }
+  .keycall[hidden] { display: none; }
+  .keycall > div, .keycall { display: flex; }
+  .keycall { gap: 16px; align-items: center; flex-wrap: wrap; }
+  .keycall > div { display: block; flex: 1 1 420px; background: #2a2410; border-left: 4px solid var(--warn); padding: 10px 14px; border-radius: 0 6px 6px 0; font-size: 14px; line-height: 1.45; color: #f0e6c0; }
+  .keycall button { background: var(--warn); color: #000; border: 0; font-weight: 700; padding: 10px 16px; white-space: nowrap; }
   .strip .pill.ok b { color: var(--ok); } .strip .pill.err b { color: var(--err); }
   .grid { max-width: 1100px; margin: 24px auto 40px; padding: 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; }
   a.card { display: block; background: var(--panel); border: 1px solid #1c2c5a; border-radius: 10px; padding: 20px; color: inherit; text-decoration: none; transition: transform .12s, border-color .12s; position: relative; overflow: hidden; }
@@ -53,6 +59,16 @@
   <button class="pill" id="pKey" type="button" title="Set your own WMATA API key"><b>demo</b> API key</button>
 </div>
 <div class="incidents" id="incidents"></div>
+<section class="keycall" id="keyCall" hidden>
+  <div>
+    <b>You are on WMATA's shared demo key.</b> It is rate limited across everyone who uses it, so pages can stall or show stale data.
+    A free key of your own takes two minutes: sign up at
+    <a href="https://developer.wmata.com/signup/" target="_blank" rel="noopener">developer.wmata.com</a>,
+    subscribe to the <b>Default Tier</b> product, copy the <b>Primary key</b> from your profile, and paste it here.
+    It stays in this browser and works on every page of the site.
+  </div>
+  <button class="ctl" id="keyCallBtn" type="button">Add my API key</button>
+</section>
 
 <nav class="grid">
   <a class="card" href="board/">
@@ -113,12 +129,13 @@
   Source on <a href="https://github.com/yanjz124/dc-metro-system">GitHub</a>. Not affiliated with WMATA.
 </footer>
 
-<script src="stations.js?v=202611290230"></script>
-<script src="common.js?v=202611290230"></script>
+<script src="stations.js?v=202611291446"></script>
+<script src="common.js?v=202611291446"></script>
 <script>
 (async () => {
   const set = (id, text, cls) => { const el = document.getElementById(id); el.querySelector("b").textContent = text; el.className = "pill " + (cls || ""); };
-  const keyPill = () => set("pKey", Metro.hasOwnKey() ? "yours" : "demo", Metro.hasOwnKey() ? "ok" : "");
+  const keyPill = () => { set("pKey", Metro.hasOwnKey() ? "yours" : "demo", Metro.hasOwnKey() ? "ok" : ""); document.getElementById("keyCall").hidden = Metro.hasOwnKey(); };
+  document.getElementById("keyCallBtn").addEventListener("click", Metro.keyDialog);
   keyPill();
   document.getElementById("pKey").addEventListener("click", Metro.keyDialog);
   document.addEventListener("metro:key", keyPill);

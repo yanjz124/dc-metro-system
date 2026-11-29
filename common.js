@@ -180,10 +180,16 @@ const Metro = (() => {
       const dlg = keyDlg = document.createElement("div");
       dlg.id = "keyDlg"; dlg.hidden = true;
       dlg.setAttribute("role", "dialog"); dlg.setAttribute("aria-labelledby", "keyDlgTitle");
-      dlg.innerHTML = '<div class="box"><h3 id="keyDlgTitle">WMATA API key</h3>' +
-        "<p>By default every page uses the shared demo key WMATA publishes, which is rate limited across all its users. " +
-        'A free key from <a href="https://developer.wmata.com/" target="_blank" rel="noopener">developer.wmata.com</a> (default tier: 10 calls/s, 50,000/day, far more than these pages use) makes everything reliable. Stored only in this browser, sent only to api.wmata.com.</p>' +
-        '<input id="keyInput" type="password" autocomplete="off" aria-label="WMATA API key" placeholder="leave blank for the shared demo key">' +
+      dlg.innerHTML = '<div class="box"><h3 id="keyDlgTitle">Use your own WMATA API key</h3>' +
+        "<p>Without one, every page uses WMATA's shared demo key, which everyone on the internet shares and which " +
+        "returns errors under load. Your own key is free, takes about two minutes, and makes every page reliable.</p>" +
+        '<ol class="steps">' +
+        '<li>Open <a href="https://developer.wmata.com/signup/" target="_blank" rel="noopener">developer.wmata.com/signup</a> and create an account.</li>' +
+        '<li>Go to <a href="https://developer.wmata.com/products" target="_blank" rel="noopener">Products</a>, choose <b>Default Tier</b>, and click <b>Subscribe</b> (free; 10 calls per second, 50,000 per day, far more than this site uses).</li>' +
+        '<li>Open your <a href="https://developer.wmata.com/profile" target="_blank" rel="noopener">Profile</a>, find the subscription and click <b>Show</b> next to <b>Primary key</b>.</li>' +
+        "<li>Paste the key below and save.</li></ol>" +
+        '<p class="muted">The key is stored only in this browser and sent only to api.wmata.com. Leave the box blank and save to go back to the demo key.</p>' +
+        '<input id="keyInput" type="password" autocomplete="off" aria-label="WMATA API key" placeholder="paste your primary key here">' +
         '<div class="row"><button class="ctl" id="keyCancel">Cancel</button><button class="ctl" id="keySave">Save</button></div></div>';
       document.body.appendChild(dlg);
       const save = () => { setKey(dlg.querySelector("#keyInput").value); dlg.hidden = true; document.dispatchEvent(new Event("metro:key")); };
@@ -207,7 +213,7 @@ const Metro = (() => {
       '<span class="spacer"></span>' + extraHtml + '<span class="status" id="topStatus" aria-live="polite"></span><button id="keyBtn" title="WMATA API key">key</button>';
     document.body.insertBefore(h, document.body.firstChild);
     const btn = h.querySelector("#keyBtn");
-    const refresh = () => { btn.textContent = hasOwnKey() ? "key: yours" : "key: demo"; };
+    const refresh = () => { btn.textContent = hasOwnKey() ? "key: yours" : "add your API key"; btn.classList.toggle("demo", !hasOwnKey()); };
     refresh();
     btn.addEventListener("click", keyDialog);
     document.addEventListener("metro:key", refresh);

@@ -50,6 +50,11 @@ table.data th { color: var(--muted); font-weight: 400; font-size: 12px; text-tra
 #keyDlg h3 { margin: 0 0 8px; }
 #keyDlg input { width: 100%; margin: 8px 0; }
 #keyDlg .row { display: flex; gap: 8px; justify-content: flex-end; }
+#keyDlg ol.steps { margin: 8px 0 10px; padding-left: 22px; }
+#keyDlg ol.steps li { margin: 4px 0; }
+#keyDlg .muted { font-size: 12px; margin: 0 0 4px; }
+/* The top-bar key button is amber while the shared demo key is in use. */
+header.topbar button#keyBtn.demo { background: var(--warn); color: #000; }
 
 /* Narrow viewports: let the top bar wrap instead of pushing the page sideways. */
 @media (max-width: 700px) {

@@ -33,16 +33,26 @@ rest once it turned out how much the feeds contain. Not affiliated with WMATA.
 - Base map tiles come from OpenStreetMap or Esri, both free with attribution and
   no key. Nothing is fetched unless a base map is selected (OSM is the default).
 
-## API key and rate limits
+## Use your own API key (recommended)
 
-Pages use WMATA's shared public demo key unless you add your own on any page
-(the key button in the top bar, the API key pill on the hub, or the board's
-settings panel). It is stored
-only in your browser and sent only to `api.wmata.com`. A free key on the default
-tier allows 10 calls/s and 50,000 calls/day; the whole site open all day uses
-well under 20,000, so Tier 4 is never needed. The demo key is shared by everyone
-and returns 429 under load, which the pages ride out by keeping their last data.
-The bus page benefits most from a personal key (one call per bay).
+Without a key of your own, every page uses WMATA's shared public demo key. It is
+shared by everyone on the internet and rate limited as a whole, so pages can
+stall on 429 errors or sit on stale data at busy times. A personal key is free
+and takes about two minutes:
+
+1. Sign up at https://developer.wmata.com/signup/.
+2. Open **Products**, choose **Default Tier** and click **Subscribe**. The
+   default tier allows 10 calls per second and 50,000 per day; the whole site
+   open all day uses well under 20,000, so the higher tier is never needed.
+3. Open your **Profile**, find the subscription and click **Show** next to
+   **Primary key**.
+4. On any page of the site click the amber **add your API key** button in the
+   top bar (or the banner on the hub), paste the key and save.
+
+The key is stored only in your browser's localStorage and is sent only to
+`api.wmata.com`. The top-bar button turns to "key: yours" on every page. Saving
+an empty box returns to the demo key. The bus page benefits most (one call per
+bay); the board, map and diagram also poll the official API.
 
 ## The platform sign (`/board/`)
 
