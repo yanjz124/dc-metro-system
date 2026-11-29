@@ -27,6 +27,8 @@ header.topbar .spacer { flex: 1; }
 header.topbar .status { font-weight: 400; font-size: 13px; opacity: .9; }
 header.topbar button { background: rgba(255,255,255,.18); border: 0; color: #fff; border-radius: 4px; padding: 5px 10px; cursor: pointer; font-weight: 700; }
 header.topbar button:hover { background: rgba(255,255,255,.3); }
+svg.ico { vertical-align: -3px; }
+header.topbar button svg.ico { vertical-align: -4px; }
 main.content { flex: 1 1 auto; min-height: 0; position: relative; }
 .ln { display: inline-block; min-width: 1.9em; padding: 0 .3em; border-radius: 1em; text-align: center; font-weight: 700; color: #fff; font-size: .85em; line-height: 1.6em; }
 .ln.RD { background: var(--RD); } .ln.OR { background: var(--OR); } .ln.YL { background: var(--YL); color: #000; }

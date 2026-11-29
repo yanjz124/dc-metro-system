@@ -163,6 +163,8 @@ td.car.eight { color: var(--eight); }
 }
 body:not(.idle) #gear { opacity: 0.6; }
 #gear:hover, #gear:focus { opacity: 1 !important; }
+#gear svg { display: block; margin: auto; }
+#panel button svg.ico { vertical-align: -3px; margin-right: 4px; }
 
 #panel {
   position: fixed;

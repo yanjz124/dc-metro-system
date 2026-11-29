@@ -209,7 +209,7 @@ const Metro = (() => {
     document.body.classList.add("page");
     const h = document.createElement("header");
     h.className = "topbar";
-    h.innerHTML = '<a class="home" href="' + base + '">&#8962; DC Metro System</a><span class="title">' + esc(title) + "</span>" +
+    h.innerHTML = '<a class="home" href="' + base + '">DC Metro System</a><span class="title">' + esc(title) + "</span>" +
       '<span class="spacer"></span>' + extraHtml + '<span class="status" id="topStatus" aria-live="polite"></span><button id="keyBtn" title="WMATA API key">key</button>';
     document.body.insertBefore(h, document.body.firstChild);
     const btn = h.querySelector("#keyBtn");

@@ -21,7 +21,7 @@
   let stationCode = (params.get("station") || localStorage.getItem("busStation") || DEFAULT_STATION).toUpperCase();
   if (!Metro.station(stationCode)) stationCode = DEFAULT_STATION;   // a stale or mistyped code must not blank the page
 
-  Metro.topbar("Bus bays", '<select id="stationSel" title="Station"></select><button id="fullBtn" title="full screen (F)">&#x26F6;</button>');
+  Metro.topbar("Bus bays", '<select id="stationSel" title="Station"></select><button id="fullBtn" title="full screen (F)"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>');
   const toggleFullscreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); };
   $("fullBtn").addEventListener("click", toggleFullscreen);
   if (!document.documentElement.requestFullscreen) $("fullBtn").hidden = true;   // iOS Safari
@@ -175,7 +175,7 @@
 
   // "South to Pentagon" -> a small compass prefix and the destination, so the name dominates.
   // Also accepts "Southbound to X", "South - X", "To X" and plain text (no prefix).
-  const DIR_GLYPH = { NORTH: "N &#9650;", SOUTH: "S &#9660;", EAST: "E &#9654;", WEST: "W &#9664;" };
+  const DIR_GLYPH = { NORTH: "N", SOUTH: "S", EAST: "E", WEST: "W" };
   function splitDirection(text) {
     const t = String(text || "").trim();
     let m = /^(north|south|east|west)(?:bound)?\s*(?:-|:|to|toward|towards)?\s+(.+)$/i.exec(t);

@@ -12,8 +12,8 @@
 <link rel="apple-touch-icon" href="../icon.svg">
 <title>Live map · DC Metro System</title>
 <meta name="description" content="Live map of every Metrorail train on WMATA's own track model, updated every few seconds.">
-<link rel="stylesheet" href="../common.css?v=202611291457">
-<link rel="stylesheet" href="map.css?v=202611291457">
+<link rel="stylesheet" href="../common.css?v=202611291514">
+<link rel="stylesheet" href="map.css?v=202611291514">
 </head>
 <body>
 
@@ -23,14 +23,14 @@
   <div id="zoomCtl">
     <button id="zin" title="Zoom in (+)">+</button>
     <button id="zout" title="Zoom out (−)">&minus;</button>
-    <button id="zfit" title="Fit whole system (0)">&#8982;</button>
-    <button id="zfull" title="Fullscreen (F)">&#x26F6;</button>
+    <button id="zfit" title="Fit whole system (0)"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    <button id="zfull" title="Full screen (F)"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
   </div>
 
   <div id="tip" hidden></div>
   <div id="attrib" hidden></div>
 
-  <button id="sideToggle" title="Show / hide panel">&#9776;</button>
+  <button id="sideToggle" title="Show / hide panel"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 
   <aside id="side">
     <section id="selected" hidden>
@@ -69,8 +69,8 @@
   </aside>
 </main>
 
-<script src="../stations.js?v=202611291457"></script>
-<script src="../common.js?v=202611291457"></script>
-<script src="map.js?v=202611291457"></script>
+<script src="../stations.js?v=202611291514"></script>
+<script src="../common.js?v=202611291514"></script>
+<script src="map.js?v=202611291514"></script>
 </body>
 </html>

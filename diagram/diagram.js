@@ -618,7 +618,7 @@
   async function init() {
     Metro.topbar("Track diagram",
       '<label>Show <select id="lineSel"><option value="all">All lines</option>' + LINE_ORDER.map((l) => '<option value="' + l + '">' + Metro.LINES[l].name + "</option>").join("") + "</select></label>" +
-      '<button id="zout" title="zoom out">&minus;</button><button id="zin" title="zoom in">+</button><button id="zfit" title="fit to width">fit</button><button id="zfull" title="full screen (F)">&#x26F6;</button>');
+      '<button id="zout" title="zoom out">&minus;</button><button id="zin" title="zoom in">+</button><button id="zfit" title="fit to width">fit</button><button id="zfull" title="full screen (F)"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>');
     $("lineSel").value = view;
     Metro.status("loading track data…");
     const [routes, circuits] = await Promise.all([Metro.data("routes"), Metro.data("circuits")]);

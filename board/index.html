@@ -12,17 +12,17 @@
 <link rel="apple-touch-icon" href="../icon.svg">
 <title>Metro Board</title>
 <meta name="description" content="A replica of the WMATA Metrorail platform arrival sign, driven by the live WMATA API.">
-<link rel="stylesheet" href="style.css?v=202611291457">
+<link rel="stylesheet" href="style.css?v=202611291514">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23061a48'/><circle cx='16' cy='16' r='10' fill='%23BF0D3E'/><text x='16' y='21' font-size='14' font-family='Arial' font-weight='700' fill='%23fff' text-anchor='middle'>R</text></svg>">
 </head>
 <body>
 
 <main id="boards" aria-live="polite"></main>
 
-<button id="gear" aria-label="Settings" title="Settings (press S)">&#9881;</button>
+<button id="gear" aria-label="Settings" title="Settings (press S)"><svg class="ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 
 <aside id="panel" hidden>
-  <h2>Metro Board <a href="../" style="font-size:13px;font-weight:400;margin-left:8px">&#8962; DC Metro System</a></h2>
+  <h2>Metro Board <a href="../" style="font-size:13px;font-weight:400;margin-left:8px">DC Metro System</a></h2>
   <p id="pstatus" class="status">Loading…</p>
 
   <h3>Display</h3>
@@ -66,7 +66,7 @@
 
   <h3>Screen</h3>
   <div class="row inline">
-    <button id="fullBtn" type="button" class="secondary">&#x26F6; Full screen</button>
+    <button id="fullBtn" type="button" class="secondary"><svg class="ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg> Full screen</button>
   </div>
   <p class="hint">On a phone, iPhones cannot go full screen from a tab: use the browser's Share menu, <b>Add to Home Screen</b>, and open the sign from the icon instead. Android: this button works in Chrome.</p>
 
@@ -99,12 +99,12 @@
   </div>
 </aside>
 
-<script src="../stations.js?v=202611291457"></script>
-<script src="../common.js?v=202611291457"></script>
-<script src="ledfont.js?v=202611291457"></script>
-<script src="led.js?v=202611291457"></script>
-<script src="hardware.js?v=202611291457"></script>
-<script src="gis.js?v=202611291457"></script>
-<script src="app.js?v=202611291457"></script>
+<script src="../stations.js?v=202611291514"></script>
+<script src="../common.js?v=202611291514"></script>
+<script src="ledfont.js?v=202611291514"></script>
+<script src="led.js?v=202611291514"></script>
+<script src="hardware.js?v=202611291514"></script>
+<script src="gis.js?v=202611291514"></script>
+<script src="app.js?v=202611291514"></script>
 </body>
 </html>
