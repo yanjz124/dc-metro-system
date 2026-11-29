@@ -8,7 +8,7 @@
   "use strict";
 
   // Shared demo key published on https://developer.wmata.com/products. Rate limited.
-  const DEMO_KEY = "e13626d03d8e4c03ac07f95541b3091b";
+  const DEMO_KEY = Metro.DEMO_KEY;
   const REFRESH_MS = 20000;
   const API = "https://api.wmata.com/StationPrediction.svc/json/GetPrediction/";
   const DEFAULT_ROWS = { lcd: 5, led: 3 };   // the real signs: 5 rows on LCD, 3 on LED
@@ -20,7 +20,8 @@
 
   // ---------- settings ----------
   const params = new URLSearchParams(location.search);
-  const stored = JSON.parse(localStorage.getItem("metroBoard") || "{}");
+  // A corrupt saved blob must not leave the page blank; it is simply replaced on the next Apply.
+  const stored = (() => { try { return JSON.parse(localStorage.getItem("metroBoard") || "{}") || {}; } catch (_) { return {}; } })();
   const pick = (k, re, dflt) => {
     const v = params.get(k) || stored[k];
     return re.test(v) ? v : dflt;

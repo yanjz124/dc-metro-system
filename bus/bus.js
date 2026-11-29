@@ -6,7 +6,9 @@
   "use strict";
 
   const PRED_MS = 30000;      // predictions per stop
-  const CALL_GAP_MS = 1100;   // the shared demo key is throttled per second across all its users
+  // Spacing between the per-bay calls: the shared demo key is throttled per second across
+  // all its users; a personal key allows 10 calls/s, so its sweep need not crawl.
+  const callGap = () => (Metro.hasOwnKey() ? 150 : 1100);
   const NEAR_MS = 10000;      // live bus positions
   const NEAR_M = 1200;
   const MAX_STOPS = 16;       // a station with more bays than this gets the first 16, sorted
@@ -16,7 +18,7 @@
 
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  let stationCode = params.get("station") || localStorage.getItem("busStation") || DEFAULT_STATION;
+  let stationCode = (params.get("station") || localStorage.getItem("busStation") || DEFAULT_STATION).toUpperCase();
   if (!Metro.station(stationCode)) stationCode = DEFAULT_STATION;   // a stale or mistyped code must not blank the page
 
   Metro.topbar("Bus bays", '<select id="stationSel" title="Station"></select>');
@@ -117,7 +119,7 @@
       let d = null, e = null;
       for (let attempt = 0; attempt < 3 && !d; attempt++) {
         try { d = await Metro.api("NextBusService.svc/json/jPredictions?StopID=" + s.id); }
-        catch (x) { e = x; if (!throttled(x.message)) break; await sleep(1500 * (attempt + 1)); }
+        catch (x) { e = x; if (!throttled(x.message) || attempt === 2) break; await sleep(1500 * (attempt + 1)); }
         if (mine !== sweep) return;
       }
       const now = Date.now();
@@ -125,7 +127,7 @@
       else if (e && e.status === 400) { preds[s.id] = { retired: true, error: e.message, at: now }; }
       else { preds[s.id] = Object.assign(preds[s.id] || {}, { error: e ? e.message : "no data", at: now }); err = e ? e.message : "no data"; }
       renderBay(s);
-      if (i < list.length - 1) await sleep(CALL_GAP_MS);
+      if (i < list.length - 1) await sleep(callGap());
     }
     if (mine !== sweep) return;
     const retiredNow = all.filter((s) => preds[s.id] && preds[s.id].retired).length;
@@ -228,7 +230,7 @@
   // often; a failure keeps the last good list on screen with its age, and Metro.poll
   // never overlaps requests (the JSONP timeout equals the poll interval).
   async function fetchNear() {
-    const mine = sweep;
+    const mine = stationCode;   // not the sweep token: a key change restarts the sweep, not this
     const st = Metro.station(stationCode);
     const el = $("near");
     try {
@@ -237,7 +239,7 @@
         distance: String(NEAR_M), units: "esriSRUnit_Meter",
         outFields: "VEHICLENUMBER,ROUTENAME,DIRECTIONDESCRIPTION,SPEED,HDGDEG,NEXTSTOPID,CURRENTSTOPID,LOCATIONUPDATEDTS",
       });
-      if (mine !== sweep) return;
+      if (mine !== stationCode) return;
       const stopIds = new Set(stops().map((s) => String(s.id)));
       const buses = (d.features || []).map((f) => {
         const a = f.attributes;
@@ -260,7 +262,7 @@
       el.innerHTML = html;
       $("nearNote").textContent = "within " + (NEAR_M / 1000).toFixed(1) + " km · " + Metro.fmtTime();
     } catch (e) {
-      if (mine !== sweep) return;
+      if (mine !== stationCode) return;
       if (nearLast) {
         el.innerHTML = nearLast.html;
         $("nearNote").textContent = "feed " + e.message + " · showing " + ageText(Date.now() - nearLast.at) + " old";

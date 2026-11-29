@@ -10,7 +10,7 @@ h1 .codes { font-size: 15px; font-weight: 400; color: var(--muted); }
 .links a:hover { filter: brightness(1.15); }
 .grid { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(340px, 1.2fr); gap: 20px; align-items: start; }
 @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
-.card { background: var(--panel); border-radius: 8px; padding: 14px 16px; }
+.card { background: var(--panel); border-radius: 8px; padding: 14px 16px; overflow-x: auto; }   /* the entrance table scrolls inside the card on a phone */
 .card h2 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 #plan { width: 100%; height: auto; display: block; background: #08153a; border-radius: 6px; }
 .legend { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
@@ -20,6 +20,12 @@ table.data td.type { white-space: normal; }
 .ico { display: inline-block; font-size: 12px; padding: 1px 6px; border-radius: 3px; background: #1d2a55; margin-right: 4px; color: #dfe7ff; }
 .ico.elev { background: #2a5bb8; } .ico.esc { background: #3b6e2b; }
 table.data td.addr { white-space: normal; color: var(--muted); font-size: 13px; }
+
+@media (max-width: 700px) {
+  /* the station select is wider than a phone; let the bar wrap instead of scrolling the page sideways */
+  header.topbar { flex-wrap: wrap; gap: 8px 10px; }
+  header.topbar select { max-width: 100%; }
+}
 
 .landing h1 { font-size: 26px; }
 .landing .intro { color: var(--muted); margin-bottom: 18px; }

@@ -30,6 +30,7 @@ function makeDom(query, storedBoard) {
       hidden: false, title: "", body: mk("body"), head: mk("head"),
       documentElement: { style: { setProperty() {} }, requestFullscreen() { return Promise.resolve(); } },
       getElementById: (id) => mk(id), createElement: (tag) => mk("el" + Math.random()),
+      querySelector: () => null,   // common.js looks for its own <script> tag to find /data
       addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); }, listeners: {},
     },
     setTimeout: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
@@ -51,7 +52,7 @@ function makeDom(query, storedBoard) {
 function load(win) {
   const vm = require("vm");
   const ctx = vm.createContext(win);
-  for (const f of ["stations.js", "board/ledfont.js", "board/led.js", "board/hardware.js", "board/gis.js", "board/app.js"])
+  for (const f of ["stations.js", "common.js", "board/ledfont.js", "board/led.js", "board/hardware.js", "board/gis.js", "board/app.js"])
     vm.runInContext(fs.readFileSync(path.join(root, f), "utf8"), ctx, { filename: f });
   return ctx;
 }
@@ -85,6 +86,13 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   load(w);
   assert.strictEqual(w.MetroBoard.settings.station, "A01");
   assert.strictEqual(w.MetroBoard.settings.level, "all");
+
+  // A corrupt saved blob (or a stored "null") must not throw at load and blank the sign.
+  for (const bad of ["{not json", "null"]) {
+    w = makeDom("?station=B10&live=off", {}); w.store.metroBoard = bad;
+    load(w);
+    assert.strictEqual(w.MetroBoard.settings.station, "B10", "board loads with corrupt saved settings: " + bad);
+  }
 
   // ---- 1b. the Apply button: blank rows mean the look's default, out of range clamps ----
   w = makeDom("?station=B10&live=off", {});
@@ -194,9 +202,12 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
 
   // ---- 6. GIS poller: a station change while a poll is in flight must not stop polling ----
   w = makeDom("?station=B10", {});
-  load(w);
-  const gisKeys = () => Object.keys(w).filter((k) => /^__gis\d+$/.test(k) && typeof w[k] === "function");
-  assert.strictEqual(gisKeys().length, 1, "one JSONP request in flight after load");
+  const ctx6 = load(w);
+  const gisKeys = () => Object.keys(w).filter((k) => /^__jsonp\d+_/.test(k) && typeof w[k] === "function");
+  assert.strictEqual(gisKeys().length, 1, "one JSONP request in flight after load (via Metro.jsonp)");
+  assert.ok(w.timers.some((t) => !t.cleared && t.ms === 8000), "the board's 8 s JSONP timeout is passed through to Metro.jsonp");
+  assert.ok(/callback=__jsonp\d+_/.test(w.els.head.children[0].src) && /distance=300/.test(w.els.head.children[0].src), "script tag carries the callback and the 300 m radius: " + w.els.head.children[0].src);
+  assert.strictEqual(w.document.body.children.length, 0, "loading common.js adds no top bar or dialog to the board");
   const firstCb = gisKeys()[0];
   w.MetroBoard.settings.station = "B11";
   w.MetroBoard.refresh(true);   // Gis.start(B11) while the B10 poll is still in flight
@@ -222,6 +233,21 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   assert.strictEqual(pd("Farragut West- Track 1;  Doors operating manually; Doors open bothsides").doors, "both");
   assert.strictEqual(pd("Farragut West- Track 1;  Doors operating manually; Doors open bothsides").manual, true);
   assert.strictEqual(pd(null), null, "null between stations");
+  // (a top-level const in a classic script is not a property of window, so ask the context)
+  assert.strictEqual(pd, require("vm").runInContext("Metro.parseDesc", ctx6), "the board parses DESCRIPTION with the shared helper, not a copy");
+
+  // ---- 7. common.js on a page without stations.js: helpers degrade, nothing throws ----
+  w = makeDom("", {});
+  const vm = require("vm"), ctx = vm.createContext(w);
+  vm.runInContext(fs.readFileSync(path.join(root, "common.js"), "utf8"), ctx, { filename: "common.js" });
+  const M = vm.runInContext("Metro", ctx);
+  assert.strictEqual(M.station("A01"), null);
+  assert.strictEqual(M.stationName("A01"), "A01", "falls back to the code");
+  assert.strictEqual(M.nearestStation(-77.03, 38.9), null);
+  const sel = w.document.createElement("select"); M.fillStationSelect(sel, "A01");
+  assert.strictEqual(sel.children.length, 0);
+  assert.strictEqual(M.base, "./", "no script tag found means data/ is read relative to the page");
+  assert.ok(Math.abs(M.distM(-77.0529, 39.0384, -77.0511, 39.03856) - 156) < 3, "distM Wheaton check");
 
   console.log("board harness: all checks passed");
   process.exit(0);

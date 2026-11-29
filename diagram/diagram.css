@@ -49,3 +49,11 @@ header.topbar label { font-weight: 400; font-size: 13px; display: inline-flex; a
 .stn.hi { stroke: #ffd100; stroke-width: 4; animation: hiPulse 1s ease-in-out 5; }
 .stn-lbl.hi { fill: #ffd100; font-weight: 700; }
 @keyframes hiPulse { 50% { stroke-opacity: .25; } }
+
+/* Phones: a 300 px panel beside the diagram would leave it ~75 px, so the panel stacks
+   under the diagram instead (the top bar wraps via common.css). */
+@media (max-width: 700px) {
+  main.content { flex-direction: column; }
+  #scroller { min-height: 0; }
+  #side { flex: 0 0 auto; max-height: 40vh; border-left: 0; border-top: 1px solid #1c2c5a; }
+}

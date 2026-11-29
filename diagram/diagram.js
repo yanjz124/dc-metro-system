@@ -476,7 +476,15 @@
     $("zin").addEventListener("click", () => zoom(1.25));
     $("zout").addEventListener("click", () => zoom(0.8));
     $("zfit").addEventListener("click", fit);
-    window.addEventListener("resize", () => { if (fitted === "fit") fit(); else if (fitted === "initial") initialZoom(); });
+    // Only the scroller's width matters to the fit; a height-only resize (a phone's URL bar
+    // showing or hiding, the stacked panel growing) must not rebuild the whole SVG.
+    let fitW = $("scroller").clientWidth;
+    window.addEventListener("resize", () => {
+      const w = $("scroller").clientWidth;
+      if (w === fitW) return;
+      fitW = w;
+      if (fitted === "fit") fit(); else if (fitted === "initial") initialZoom();
+    });
     // Wheel: ctrl (or a pinch, which browsers report as ctrl+wheel) zooms about the pointer.
     // A plain vertical wheel scrolls sideways only when the diagram fits vertically and is
     // wider than the view (single-line mode); when it is taller (all lines) the browser

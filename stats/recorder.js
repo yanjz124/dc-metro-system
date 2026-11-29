@@ -34,6 +34,7 @@ const Recorder = (() => {
   "use strict";
 
   const VANISH_MS = 20000;      // not seen for this long while in limits -> departed
+  const LOST_MS = 5 * 60000;    // seen again after this long (hidden tab, dead feed) -> a new visit
   const FORGET_MS = 15 * 60000; // drop a train's state after this long unseen
   const MAX_HEADWAY_MS = 90 * 60000;
   const STALE_POLLS = 3;        // feed timestamps unchanged this many polls -> stale, ignore
@@ -136,6 +137,11 @@ const Recorder = (() => {
         // Unseen for longer than a couple of polls (failed fetches, a stale spell): whatever
         // changed meanwhile happened at an unknown moment inside the gap.
         const gapped = now - st.lastSeen > MISSED_MS;
+        // Unseen for LOST_MS or longer while in limits (the tab was hidden, the feed was down):
+        // nothing bridges a gap that long, and a 2 h "dwell" would be an artifact of the gap.
+        // The old visit ends at the last sighting, as for a vanished train, and whatever is
+        // seen now is a new visit with an inferred entry.
+        if (st.code && now - st.lastSeen >= LOST_MS) depart(st, st.lastSeen, events, intervals, true, false);
         const base = { trainId: t.id, line: t.line || "--", cars: t.cars, dest: t.dest || null, destName: t.destName || null, gisTime: t.time || null };
 
         // Movement between this fix and the previous one, only when both have a position
@@ -238,7 +244,7 @@ const Recorder = (() => {
     return { update, live, reset, seedOpens, _states: states };
   }
 
-  return { create, gisMs, distM, stationIndex, codeFor, VANISH_MS, FORGET_MS, MAX_HEADWAY_MS, STAND_M, MOVE_M, MISSED_MS };
+  return { create, gisMs, distM, stationIndex, codeFor, VANISH_MS, FORGET_MS, LOST_MS, MAX_HEADWAY_MS, STAND_M, MOVE_M, MISSED_MS };
 })();
 
 if (typeof module !== "undefined") module.exports = Recorder;

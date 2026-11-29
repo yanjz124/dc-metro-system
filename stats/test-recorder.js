@@ -297,4 +297,37 @@ const at = (doors, motion, station = "C03", track = "1") => ({ station, track, d
   console.log("17 station index     ok");
 }
 
+// 18. Long gap (hidden tab, dead feed): a train seen again after LOST_MS does not carry its old visit across the gap
+{
+  const rec = mk(); sec = 0;
+  tick(rec, [T("30", null, { x: 300 })]);
+  tick(rec, [T("30", at("left", false), { x: 0 })]);                 // doors open at 8 s
+  sec += Recorder.LOST_MS / 1000;                                     // tab hidden: no polls
+  let r = tick(rec, [T("30", at("left", false), { x: 0 })]);          // same station, same track, doors open again
+  assert.strictEqual(r.events.map((e) => e.kind).join(), "doors_close,departure,in_limits,stopped,doors_open");
+  assert.strictEqual(r.intervals.map((i) => i.kind).join(), "dwell,limits");
+  assert.strictEqual(r.intervals[0].ms, 0, "the old dwell ends at the last sighting, not after the gap");
+  assert.strictEqual(r.intervals[0].ts, 8000); assert.ok(r.intervals.every((i) => i.inferred));
+  assert.strictEqual(r.events[1].vanished, false);                    // the recorder was away, not the train
+  assert.strictEqual(r.events[2].inferred, true);                     // the new visit's entry time is unknown
+  assert.strictEqual(rec.live(sec * 1000)[0].limitsMs, 0);
+  r = tick(rec, [T("30", null, { x: 400 })]);
+  assert.strictEqual(kinds(r), "doors_close,departure / dwell=4,limits=4");
+  // the same gap while the train sits at its terminal: the piece before the gap is a layover that does not span it
+  const rec2 = mk(); sec = 0;
+  tick(rec2, [T("31", at(null, false, "D13"), { track: "D1", x: 100 })]);
+  tick(rec2, [T("31", at(null, false, "D13"), { track: "D1", x: 0 })]);
+  sec += Recorder.LOST_MS / 1000 + 60;
+  r = tick(rec2, [T("31", at(null, false, "D13"), { track: "D1", x: 0 })]);
+  const lay = r.intervals.filter((i) => i.kind === "layover");
+  assert.strictEqual(lay.length, 1); assert.strictEqual(lay[0].ms, 4000); assert.strictEqual(lay[0].inferred, true);
+  // just under the threshold the visit is bridged as before (inferred transitions, test 15)
+  const rec3 = mk(); sec = 0;
+  tick(rec3, [T("32", at("left", false), { x: 0 })]);
+  sec += Recorder.LOST_MS / 1000 - 8;
+  r = tick(rec3, [T("32", at(null, false), { x: 0 })]);
+  assert.strictEqual(kinds(r), "doors_close / dwell=" + (Recorder.LOST_MS / 1000 - 4));
+  console.log("18 long gap          ok");
+}
+
 console.log("all recorder tests passed");

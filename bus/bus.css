@@ -31,5 +31,10 @@ main.content { display: flex; gap: 0; overflow: hidden; }
 .notice { padding: 40px 20px; font-size: 20px; line-height: 1.5; max-width: 760px; }
 .notice ul { columns: 2; font-size: 15px; font-weight: 400; }
 .notice a { color: #8fc1ff; }
-@media (max-width: 700px) { .route { min-width: 2.6em; } }
+@media (max-width: 700px) {
+  .route { min-width: 2.6em; }
+  /* the station select is wider than a phone; let the bar wrap instead of scrolling the page sideways */
+  header.topbar { flex-wrap: wrap; gap: 8px 10px; }
+  header.topbar select { max-width: 100%; }
+}
 body.idle { cursor: none; }

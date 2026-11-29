@@ -3,19 +3,19 @@
    can read it with a <script> tag. It updates every second or two and, unlike the
    developer API, says when a train is standing at a platform and whether its doors
    are open. See GIS-FEED.md. Everything here degrades to nothing if the server goes
-   away: the board keeps running on the official predictions alone. */
+   away: the board keeps running on the official predictions alone.
+   JSONP transport and DESCRIPTION parsing come from ../common.js (Metro.jsonp,
+   Metro.parseDesc), which the board loads without calling Metro.topbar(). */
 
 const Gis = (() => {
   "use strict";
 
-  const QUERY_URL = "https://gisservices.wmata.com/gisservices/rest/services/Public/TRAIN_LOC_WMS_PUB/MapServer/0/query";
+  const QUERY_URL = Metro.GIS + "TRAIN_LOC_WMS_PUB/MapServer/0/query";
   const FIELDS = "ITT,CARNO,TRACKLINE,TRACKNAME,DEST_STATION,DESTSTATIONCODE,DESCRIPTION,DATE_TIME";
   const RADIUS_M = 300;        // nearest two stations sharing a track letter are ~490 m apart
   const POLL_MS = 4000;        // the server updates every 1-2 s; be polite to it
   const TIMEOUT_MS = 8000;
-  const LINE = { Red: "RD", Orange: "OR", Yellow: "YL", Green: "GR", Blue: "BL", Silver: "SV" };
 
-  let seq = 0;
   let timer = null;
   let current = null;           // { station, letters, onUpdate }
   let failures = 0;
@@ -23,51 +23,6 @@ const Gis = (() => {
   let last = [];
   let busy = false;             // a poll is in flight (visibilitychange must not start a second one)
   let lastKey = "";             // what the board was last told, minus fields that change every poll
-
-  // JSONP: one global callback per request, torn down afterwards.
-  function jsonp(url) {
-    return new Promise((resolve, reject) => {
-      const name = "__gis" + (++seq);
-      const s = document.createElement("script");
-      let done = false;
-      const finish = (fn, v) => {
-        if (done) return;
-        done = true;
-        clearTimeout(t);
-        s.remove();
-        // A reply that lands after the timeout must not throw "__gisN is not a function".
-        window[name] = () => {};
-        setTimeout(() => { delete window[name]; }, 60000);
-        fn(v);
-      };
-      const t = setTimeout(() => finish(reject, new Error("timed out")), TIMEOUT_MS);
-      window[name] = (data) => finish(resolve, data);
-      s.onerror = () => finish(reject, new Error("script failed to load"));
-      s.src = url + "&callback=" + name;
-      document.head.appendChild(s);
-    });
-  }
-
-  // "Farragut West- Track 1;  Doors open right" -> { track: "1", doors: "right", motion: false }
-  // Null between stations. "motion;" while pulling in or out. No state = within the
-  // station's limits (approaching, berthed with doors closed, or departing): not a stop.
-  function parseDesc(d) {
-    if (!d) return null;
-    const m = /Track\s*(\d)/i.exec(d);
-    const lower = d.toLowerCase();
-    let doors = null;
-    if (/doors open both/.test(lower)) doors = "both";
-    else if (/doors open left/.test(lower)) doors = "left";
-    else if (/doors open right/.test(lower)) doors = "right";
-    return {
-      track: m ? m[1] : null,
-      doors,
-      manual: /manually/.test(lower),
-      motion: /motion/.test(lower),
-      // "Franconia-Springfield- Track 2" -> "Franconia-Springfield"
-      station: (m ? d.slice(0, m.index) : d.split(";")[0]).replace(/[-\s]+$/, "").trim(),
-    };
-  }
 
   function queryUrl(station) {
     const p = new URLSearchParams({
@@ -92,13 +47,13 @@ const Gis = (() => {
     if (document.hidden) { schedule(); return; }
     busy = true;
     try {
-      const data = await jsonp(queryUrl(station));
+      const data = await Metro.jsonp(queryUrl(station), TIMEOUT_MS);
       if (current !== mine) return;   // stopped or restarted meanwhile; see finally
       if (data.error) throw new Error(data.error.message || "server error");
       const trains = [];
       for (const f of data.features || []) {
         const a = f.attributes;
-        const at = parseDesc(a.DESCRIPTION);
+        const at = Metro.parseDesc(a.DESCRIPTION);
         // A train is "at this platform" when the feed names a main track ("B2", not a
         // crossover code like "CO_D-8") whose line letter matches one of the station's
         // codes (Farragut North is on A tracks, Farragut West 300 m away on C tracks).
@@ -106,7 +61,7 @@ const Gis = (() => {
         trains.push({
           id: a.ITT,
           cars: a.CARNO,
-          line: LINE[a.TRACKLINE] || null,
+          line: Metro.GIS_LINE[a.TRACKLINE] || null,
           track: a.TRACKNAME,
           dest: a.DESTSTATIONCODE,
           destName: a.DEST_STATION,
@@ -180,5 +135,5 @@ const Gis = (() => {
     if (!document.hidden && current && !busy) { clearTimeout(timer); tick(); }
   });
 
-  return { start, stop, onStatus, parseDesc, get trains() { return last; }, get active() { return !!current; } };
+  return { start, stop, onStatus, parseDesc: Metro.parseDesc, get trains() { return last; }, get active() { return !!current; } };
 })();

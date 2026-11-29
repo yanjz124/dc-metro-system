@@ -19,7 +19,8 @@
   const $ = (id) => document.getElementById(id);
 
   // ---------- settings ----------
-  const stored = JSON.parse(localStorage.getItem("metroMap") || "{}");
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem("metroMap") || "{}") || {}; } catch (_) { stored = {}; }
   const settings = Object.assign({ lines: { RD: true, OR: true, YL: true, GR: true, BL: true, SV: true }, nonrev: true, yards: true, labels: true, follow: false, side: true, basemap: "osm" }, stored);
   if (!/^(none|esri|osm)$/.test(settings.basemap)) settings.basemap = "osm";
   // Settings saved before the base map became the default still hold "none"; apply the new default once.
@@ -71,7 +72,12 @@
     });
   }
   $("basemap").value = settings.basemap;
-  $("basemap").addEventListener("change", () => { settings.basemap = $("basemap").value; persist(); syncAttribution(); staticDirty = true; dirty = true; });
+  $("basemap").addEventListener("change", () => {
+    settings.basemap = $("basemap").value; persist(); syncAttribution();
+    // Tiles of the source no longer shown are dead weight (and with "none" the cache must be empty).
+    for (const k of [...tiles.keys()]) if (!k.startsWith(settings.basemap + "/")) dropTile(k);
+    staticDirty = true; dirty = true;
+  });
   function syncAttribution() {
     const a = $("attrib");
     const text = { esri: "Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors", osm: "\u00a9 OpenStreetMap contributors" }[settings.basemap];
@@ -255,6 +261,14 @@
     return "https://tile.openstreetmap.org/" + z + "/" + x + "/" + y + ".png";
   }
   const TILE_RETRY_MS = 30000;      // a tile that failed to load (network blip, 429) is asked for again after this
+  // Remove a tile from the cache. One still downloading is abandoned (an empty src aborts the
+  // fetch) so an evicted tile neither costs bandwidth nor triggers a redraw when it lands.
+  function dropTile(key) {
+    const img = tiles.get(key);
+    if (!img) return;
+    tiles.delete(key);
+    if (!img.ok && !img.failed) { img.onload = img.onerror = null; img.src = ""; }
+  }
   function getTile(src, z, x, y) {
     const key = src + "/" + z + "/" + x + "/" + y;
     let img = tiles.get(key);
@@ -268,7 +282,7 @@
     img.onerror = () => { img.failed = Date.now(); };
     img.src = tileUrl(src, z, x, y);
     tiles.set(key, img);
-    while (tiles.size > TILE_CAP) { const k = tiles.keys().next().value; tiles.delete(k); }
+    while (tiles.size > TILE_CAP) dropTile(tiles.keys().next().value);
     return img;
   }
   // A loaded ancestor of tile z/x/y (cache only, nothing is fetched): drawn scaled up while

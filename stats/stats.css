@@ -1,7 +1,7 @@
 main.content { overflow: auto; padding: 14px 18px 40px; }
 .notice { background: var(--panel); border-left: 4px solid var(--accent); padding: 8px 12px; margin: 0 0 14px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .notice b { color: var(--ink); }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; }   /* min(): a phone narrower than 420px gets one full-width column, not a sideways scroll */
 section.card { background: var(--panel); border-radius: 8px; padding: 12px 14px; min-width: 0; }
 section.card.wide { grid-column: 1 / -1; }
 section.card h2 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: baseline; gap: 10px; }
@@ -19,6 +19,11 @@ table.data tr.inferred td { color: var(--muted); }
 .tag.moving { background: #5a4a0d; color: #ffe08a; }
 .tag.stand { background: #1d3a6e; color: #cfe0ff; }
 header.topbar select { padding: 4px 6px; font-size: 13px; }
+@media (max-width: 700px) {
+  /* three buttons, a station select and the status do not fit a phone in one row */
+  header.topbar { flex-wrap: wrap; gap: 8px 10px; }
+  header.topbar select { max-width: 100%; }
+}
 header.topbar button.on { background: #c8201f; }
 .wrap { overflow: auto; max-height: 420px; }
 .bar { display: inline-block; height: 8px; background: var(--accent); border-radius: 2px; vertical-align: middle; }

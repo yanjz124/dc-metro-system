@@ -109,7 +109,8 @@
   let recording = true;
   let sessionStart = Date.now(), sessionAccum = 0, previousTotal = 0;
   const params = new URLSearchParams(location.search);
-  let stationFilter = Metro.station(params.get("station") || "") ? Metro.station(params.get("station")).c[0] : "";
+  const stationParam = (params.get("station") || "").toUpperCase();
+  let stationFilter = Metro.station(stationParam) ? Metro.station(stationParam).c[0] : "";
   let lastGood = null;       // last successful poll time
   let pollCount = 0, staleCount = 0;
 
@@ -329,13 +330,14 @@
   }
 
   // ---------- CSV export ----------
+  // UTF-8 BOM so Excel does not read the file as ANSI, CRLF line ends (RFC 4180).
   function csv(rows, cols) {
     const q = (v) => { v = v == null ? "" : String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    return cols.join(",") + "\n" + rows.map((r) => cols.map((c) => q(c === "time" ? new Date(r.ts).toISOString() : c === "stationName" ? stationLabel(r.station) : r[c])).join(",")).join("\n") + "\n";
+    return "\uFEFF" + cols.join(",") + "\r\n" + rows.map((r) => cols.map((c) => q(c === "time" ? new Date(r.ts).toISOString() : c === "stationName" ? stationLabel(r.station) : r[c])).join(",")).join("\r\n") + "\r\n";
   }
   function download(name, text) {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
     a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }

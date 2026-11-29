@@ -8,7 +8,7 @@
 
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  let code = params.get("station") || "";
+  let code = (params.get("station") || "").toUpperCase();
 
   Metro.topbar("Stations", '<select id="stationSel" title="Station"><option value="">All stations…</option></select>');
   const sel = $("stationSel");
@@ -51,6 +51,7 @@
     const q = new URLSearchParams(location.search);
     if (code) q.set("station", code); else q.delete("station");
     history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q.toString() : ""));
+    if (!entrances) return;   // picked from the select before the data arrived: the loader renders it
     if (!st) { renderLanding(); return; }
     renderStation(st);
   }

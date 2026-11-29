@@ -142,7 +142,7 @@ Windows, which differs in small details.
 | `data/tracks.json` | GIS track model, simplified to ~0.4 m (type, nodes, chain markers, geometry) |
 | `data/circuits.json`, `data/routes.json` | Official Track Circuits graph and Standard Routes, compacted |
 | `data/platforms.json`, `data/entrances.json`, `data/busstops.json`, `data/stations-gis.json` | GIS reference layers |
-| `board/` | The sign: `index.html`, `style.css`, `app.js`, `led.js`, `ledfont.js`, `hardware.js`, `gis.js`; `test-board.js` is a Node harness (`node board/test-board.js`) |
+| `board/` | The sign: `index.html`, `style.css`, `app.js`, `led.js`, `ledfont.js`, `hardware.js`, `gis.js` (uses `common.js` for JSONP and `DESCRIPTION` parsing, but not its top bar); `test-board.js` is a Node harness (`node board/test-board.js`) |
 | `map/`, `diagram/`, `bus/`, `stats/`, `stations/` | One page each, self-contained apart from the shared files |
 | `GIS-FEED.md` | What is on WMATA's GIS server and how each page uses it |
 | `HARDWARE.md` | Frame formats for a physical LED board |
