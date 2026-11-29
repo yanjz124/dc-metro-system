@@ -124,7 +124,7 @@
   }
 
   // Plan: platform polygons, entrances numbered, nearby bus bays, station point. Equirectangular
-  // (Metro.toXY: meters, y down), north up. Only `bays` (within 250 m) are framed and drawn; the
+  // (Metro.toMerc: Web Mercator meters, y down), north up. Only `bays` (within 250 m) are framed and drawn; the
   // far ones in `allBays` would zoom the plan out until the platform is a sliver, so the legend
   // just counts them.
   function drawPlan(st, plats, ents, bays, allBays) {
@@ -135,7 +135,9 @@
     for (const e of ents) pts.push([e.x, e.y]);
     for (const b of bays) pts.push([b.x, b.y]);
     pts.push([st.x, st.y]);
-    const xy = pts.map((p) => Metro.toXY(p[0], p[1]));
+    // Web Mercator so the OpenStreetMap tiles underneath line up exactly.
+    const xy = pts.map((p) => Metro.toMerc(p[0], p[1]));
+    const MK = 1 / Math.cos(st.y * Math.PI / 180);   // Mercator meters per real meter here
     let minX = Math.min(...xy.map((p) => p[0])), maxX = Math.max(...xy.map((p) => p[0]));
     let minY = Math.min(...xy.map((p) => p[1])), maxY = Math.max(...xy.map((p) => p[1]));
     const pad = 30;
@@ -143,11 +145,34 @@
     const spanX = Math.max(maxX - minX, 120), spanY = Math.max(maxY - minY, 80);
     const k = Math.min((W - 2 * pad) / spanX, (H - 2 * pad) / spanY);
     const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-    const P = (lon, lat) => { const [x, y] = Metro.toXY(lon, lat); return [(W / 2 + (x - cx) * k).toFixed(1), (H / 2 + (y - cy) * k).toFixed(1)]; };
+    const P = (lon, lat) => { const [x, y] = Metro.toMerc(lon, lat); return [(W / 2 + (x - cx) * k).toFixed(1), (H / 2 + (y - cy) * k).toFixed(1)]; };
     let out = "";
-    // scale bar (100 m or 50 m)
-    const barM = spanX * 0.5 > 150 ? 100 : 50;
-    out += '<line x1="' + pad + '" y1="' + (H - 14) + '" x2="' + (pad + barM * k).toFixed(1) + '" y2="' + (H - 14) + '" stroke="#9fb0d8" stroke-width="2"/>' +
+    // Dimmed OpenStreetMap tiles under the plan: pick the zoom whose tiles are about
+    // 256 plan pixels wide, cover the view, then a navy wash so the geometry reads on top.
+    {
+      const WORLD = 2 * Math.PI * 6378137;
+      let z = Math.max(0, Math.min(19, Math.round(Math.log2(k * WORLD / 256))));
+      const tilesAt = (zz) => {
+        const n = Math.pow(2, zz), tileM = WORLD / n;
+        const [tx0, ty0] = Metro.mercToTile(cx - (W / 2) / k, cy - (H / 2) / k, zz);
+        const [tx1, ty1] = Metro.mercToTile(cx + (W / 2) / k, cy + (H / 2) / k, zz);
+        return { n, tileM, x0: Math.floor(tx0), x1: Math.floor(tx1), y0: Math.floor(ty0), y1: Math.floor(ty1) };
+      };
+      let t = tilesAt(z);
+      while (z > 0 && (t.x1 - t.x0 + 1) * (t.y1 - t.y0 + 1) > 30) t = tilesAt(--z);
+      for (let ty = Math.max(0, t.y0); ty <= Math.min(t.n - 1, t.y1); ty++) {
+        for (let tx = Math.max(0, t.x0); tx <= Math.min(t.n - 1, t.x1); tx++) {
+          const mx = tx * t.tileM - WORLD / 2, my = ty * t.tileM - WORLD / 2;
+          out += '<image href="https://tile.openstreetmap.org/' + z + "/" + tx + "/" + ty + '.png" x="' + (W / 2 + (mx - cx) * k).toFixed(2) + '" y="' + (H / 2 + (my - cy) * k).toFixed(2) +
+            '" width="' + (t.tileM * k + 0.5).toFixed(2) + '" height="' + (t.tileM * k + 0.5).toFixed(2) + '" preserveAspectRatio="none"/>';
+        }
+      }
+      out += '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#08153a" fill-opacity="0.58"/>';
+      out += '<text x="' + (W / 2) + '" y="' + (H - 6) + '" fill="#9fb0d8" fill-opacity="0.8" font-size="9" text-anchor="middle">&#169; OpenStreetMap contributors</text>';
+    }
+    // scale bar (100 m or 50 m), in real meters
+    const barM = spanX / MK * 0.5 > 150 ? 100 : 50;
+    out += '<line x1="' + pad + '" y1="' + (H - 14) + '" x2="' + (pad + barM * MK * k).toFixed(1) + '" y2="' + (H - 14) + '" stroke="#9fb0d8" stroke-width="2"/>' +
       '<text x="' + pad + '" y="' + (H - 20) + '" fill="#9fb0d8" font-size="11">' + barM + " m</text>" +
       '<text x="' + (W - pad) + '" y="' + (H - 18) + '" fill="#9fb0d8" font-size="11" text-anchor="end">N &#8593;</text>';
     for (const p of plats) {

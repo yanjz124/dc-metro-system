@@ -32,10 +32,9 @@
     // Level: at the four two-level transfer stations, which level's boards to show
     // ("all" = both, stacked). A station code naming the second level implies it.
     level: "all",
-    group: pick("group", /^(all|mix|1|2)$/, "all"),   // mix = one list for both tracks, as on an island platform
+    group: pick("group", /^(all|mix|1|2)$/, "1"),   // one platform by default; mix = one list for both tracks, as on an island platform
     theme: pick("theme", /^(lcd|led)$/, "lcd"),
     rows: params.has("rows") ? rowsOrNull(params.get("rows")) : rowsOrNull(stored.rows),
-    key: localStorage.getItem("wmataKey") || "",
     hw: pick("hw", /^(none|ws|serial)$/, "none"),
     hwUrl: String(params.get("hwUrl") || stored.hwUrl || ""),
     live: pick("live", /^(on|off)$/, "on"),   // door-state cue from WMATA's GIS feed
@@ -51,10 +50,13 @@
     // Level: an explicit ?level= wins; then a URL naming the second level's code
     // (?station=C01 is Metro Center's lower level); then the saved level, but only
     // when the URL did not name the station, so a bookmark means what it says.
+    // Default is a single level (the first code), so the board is one sign; "all" stacks both.
     const urlLevel = params.get("level");
-    if (urlLevel && st.c.includes(urlLevel)) settings.level = urlLevel;
+    const validLevel = (v) => v === "all" || st.c.includes(v);
+    if (urlLevel && validLevel(urlLevel)) settings.level = urlLevel;
     else if (params.has("station") && st.c.indexOf(settings.station) > 0) settings.level = settings.station;
-    else if (!params.has("station") && st.c.includes(stored.level)) settings.level = stored.level;
+    else if (!params.has("station") && validLevel(stored.level)) settings.level = stored.level;
+    else settings.level = st.c[0];
     // Keep the station as its first code; the level carries which platforms to show.
     // Otherwise a stored "C01" with level "all" would persist as ?station=C01 and reload
     // as the lower level only.
@@ -76,12 +78,10 @@
       station: settings.station, level: settings.level, group: settings.group, theme: settings.theme,
       rows: settings.rows, hw: settings.hw, hwUrl: settings.hwUrl, live: settings.live,
     }));
-    if (settings.key) localStorage.setItem("wmataKey", settings.key);
-    else localStorage.removeItem("wmataKey");
     const q = new URLSearchParams();
     q.set("station", settings.station);
-    if (findStation(settings.station).c.includes(settings.level)) q.set("level", settings.level);
-    if (settings.group !== "all") q.set("group", settings.group);
+    if (settings.level !== findStation(settings.station).c[0]) q.set("level", settings.level);
+    if (settings.group !== "1") q.set("group", settings.group);
     if (settings.theme !== "lcd") q.set("theme", settings.theme);
     if (settings.rows) q.set("rows", String(settings.rows));
     if (settings.live !== "on") q.set("live", settings.live);
@@ -111,7 +111,7 @@
     const add = (v, text) => { const o = document.createElement("option"); o.value = v; o.textContent = text; levelSel.appendChild(o); };
     add("all", "Both levels (stacked)");
     st.c.forEach((code, i) => add(code, st.cl[i].join("/") + " level  (" + code + ")"));
-    levelSel.value = st.c.includes(settings.level) ? settings.level : "all";
+    levelSel.value = settings.level === "all" || st.c.includes(settings.level) ? settings.level : st.c[0];
   }
   stationSel.addEventListener("change", syncLevel);
 
@@ -121,7 +121,6 @@
     $("group").value = settings.group;
     $("theme").value = settings.theme;
     $("rows").value = rows();
-    $("key").value = settings.key;
     $("hw").value = settings.hw;
     $("hwUrl").value = settings.hwUrl;
     $("live").value = settings.live;
@@ -139,14 +138,13 @@
   $("save").addEventListener("click", () => {
     const stationChanged = findStation(stationSel.value) !== findStation(settings.station);
     settings.station = stationSel.value;
-    settings.level = findStation(settings.station).c.includes(levelSel.value) ? levelSel.value : "all";
+    { const st = findStation(settings.station); settings.level = st.c.length > 1 && (levelSel.value === "all" || st.c.includes(levelSel.value)) ? levelSel.value : st.c[0]; }
     settings.group = $("group").value;
     settings.theme = $("theme").value;
     // A blank or unparsable rows field means the look's default, not 1.
     const n = parseInt($("rows").value, 10);
     const r = Number.isFinite(n) ? Math.min(12, Math.max(1, n)) : DEFAULT_ROWS[settings.theme];
     settings.rows = r === DEFAULT_ROWS[settings.theme] ? null : r;
-    settings.key = $("key").value.trim();
     const hwChanged = settings.hw !== $("hw").value || settings.hwUrl !== $("hwUrl").value.trim();
     settings.hw = $("hw").value;
     settings.hwUrl = $("hwUrl").value.trim();
@@ -503,7 +501,7 @@
     if (inflight) inflight.abort();
     const station = findStation(settings.station);
     syncLive(station);
-    const key = settings.key || DEMO_KEY;
+    const key = Metro.key();
     const url = API + station.c.join(",");
     const ctrl = new AbortController();
     inflight = ctrl;
@@ -518,7 +516,7 @@
       const data = await r.json();
       if (inflight !== ctrl) return null;
       render(data.Trains || []);
-      status(station.n + "  ·  updated " + new Date().toLocaleTimeString() + (settings.key ? "" : "  ·  shared demo key"), false);
+      status(station.n + "  ·  updated " + new Date().toLocaleTimeString() + (Metro.hasOwnKey() ? "" : "  ·  shared demo key"), false);
       return data.Trains || [];
     } catch (e) {
       if (inflight !== ctrl) return null;

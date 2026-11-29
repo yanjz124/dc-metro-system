@@ -163,7 +163,13 @@ body:not(.idle) #gear { opacity: 0.6; }
   border: 1px solid #3a4150;
   border-radius: 4px;
 }
-#panel .row { display: flex; gap: 8px; margin-top: 16px; }
+/* Apply/Close stay visible at the bottom of the panel however far it is scrolled. */
+#panel .row { display: flex; gap: 8px; position: sticky; bottom: -20px; margin: 16px -20px -20px; padding: 12px 20px 20px; background: #111318; box-shadow: 0 -8px 12px rgba(17,19,24,.9); }
+#panel details summary { cursor: pointer; list-style: none; }
+#panel details summary::-webkit-details-marker { display: none; }
+#panel details summary h3 { display: inline-block; }
+#panel details summary h3::after { content: " \25B8"; color: #8a93a8; }
+#panel details[open] summary h3::after { content: " \25BE"; }
 #panel button {
   flex: 1;
   padding: 10px;

@@ -68,11 +68,11 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   assert.strictEqual(w.MetroBoard.settings.station, "A01", "station is kept as its first code");
   assert.strictEqual(w.MetroBoard.settings.level, "C01", "lower-level code in the URL selects that level");
   assert.strictEqual(w.MetroBoard.settings.rows, null, "?rows=abc means default, not 1");
-  assert.strictEqual(w.MetroBoard.settings.group, "all", "invalid group falls back");
+  assert.strictEqual(w.MetroBoard.settings.group, "1", "invalid group falls back to one platform");
 
   w = makeDom("?station=A01", { level: "C01" });
   load(w);
-  assert.strictEqual(w.MetroBoard.settings.level, "all", "URL naming the station overrides a saved level");
+  assert.strictEqual(w.MetroBoard.settings.level, "A01", "URL naming the station overrides a saved level (default: first level)");
 
   w = makeDom("", { station: "ZZ9", level: "C01", rows: "7" });
   load(w);
@@ -85,7 +85,7 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   w = makeDom("", { station: "C01" });
   load(w);
   assert.strictEqual(w.MetroBoard.settings.station, "A01");
-  assert.strictEqual(w.MetroBoard.settings.level, "all");
+  assert.strictEqual(w.MetroBoard.settings.level, "A01");
 
   // A corrupt saved blob (or a stored "null") must not throw at load and blank the sign.
   for (const bad of ["{not json", "null"]) {
@@ -99,12 +99,12 @@ const same = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify
   load(w);
   const el = (id) => w.document.getElementById(id);
   const fill = (v) => { el("station").value = "B10"; el("group").value = "mix"; el("theme").value = "led"; el("rows").value = v;
-    el("key").value = ""; el("hw").value = "none"; el("hwUrl").value = ""; el("live").value = "off"; el("level").value = ""; el("save").fire("click"); };
+    el("hw").value = "none"; el("hwUrl").value = ""; el("live").value = "off"; el("level").value = ""; el("save").fire("click"); };
   fill("");
   assert.strictEqual(w.MetroBoard.settings.rows, null, "blank rows field means default, not 1");
   assert.strictEqual(w.MetroBoard.settings.theme, "led");
   assert.strictEqual(w.MetroBoard.settings.group, "mix");
-  assert.strictEqual(w.MetroBoard.settings.level, "all", "a level that is not one of the station's codes is 'all'");
+  assert.strictEqual(w.MetroBoard.settings.level, "B10", "a single-level station always uses its own code as the level");
   fill("20");
   assert.strictEqual(w.MetroBoard.settings.rows, 12, "rows clamp to 12");
   fill("3");

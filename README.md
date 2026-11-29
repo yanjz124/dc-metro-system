@@ -60,16 +60,20 @@ five rows, a row's worth of margin at the bottom. Two looks:
 
 Press **S** (or move the mouse and click the gear) for settings: station, level
 (at the four two-level transfer stations: Metro Center, Gallery Place, L'Enfant
-Plaza, Fort Totten), platform (each its own sign, one list as on an island
-platform, or a single platform), look, rows, API key, the live door cue and the
-hardware output. **F** toggles fullscreen. The cursor and gear hide after three
-seconds. Settings are saved in the browser and mirrored in the URL:
+Plaza, Fort Totten), platform (one platform is the default, so the window is one
+sign; both stacked, or one list as on an island platform), look, rows, the live
+door cue and the hardware output. The API key is shared with the other pages
+and set from the hub. **F** toggles fullscreen. The cursor and gear hide after
+three seconds. Settings are saved in the browser and mirrored in the URL:
 
 ```
-?station=A01                Metro Center, all four platforms stacked (two levels)
-?station=A01&level=C01      Metro Center, lower level (Blue/Orange/Silver) only
-?station=B10&group=1        Wheaton, platform 1 only, fills the screen
+?station=B10                Wheaton, platform 1 (the default: one sign)
+?station=B10&group=2        Wheaton, platform 2
+?station=B10&group=all      Wheaton, both platforms, one sign each, stacked
 ?station=B10&group=mix      Wheaton, both tracks in one list, like an island-platform sign
+?station=A01                Metro Center, upper level (Red), platform 1
+?station=A01&level=C01      Metro Center, lower level (Blue/Orange/Silver)
+?station=A01&level=all&group=all   Metro Center, all four platforms stacked
 ?station=C01&theme=led      Metro Center lower level, classic LED sign
 ?station=E05&rows=8         Georgia Ave-Petworth, 8 rows per board
 ?station=C03&live=off       Farragut West, predictions only (no GIS door cue)
@@ -93,7 +97,8 @@ See [HARDWARE.md](HARDWARE.md).
 
 **What is and is not replicated.** Line, car count, destination and minutes come
 from the predictions, including `ARR` and `BRD`. Trains are split by the API's
-`Group` field (platform side) and, at two-level stations, by level. The API
+`Group` field (platform side) and, at two-level stations, by level; one
+platform is shown by default. The API
 spells terminals several ways (`Shady Grove`, `Shady Grv`, `SHADY GROVE`), so
 destinations are normalized to the sign's spelling. The crowding icons on the
 newer screens are not in any public feed, so they are omitted. The typeface on
@@ -130,7 +135,8 @@ Windows, which differs in small details.
   includes the approach and pull-out. Persisted to IndexedDB, records only
   while the tab is open, exports to CSV.
 - **Stations.** Platform polygons, entrances and bus bays from GIS; a plan
-  drawn in SVG; links into the live pages.
+  drawn in SVG over dimmed OpenStreetMap tiles (Web Mercator, so they line up);
+  links into the live pages.
 
 ## Files
 
