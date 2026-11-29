@@ -437,6 +437,11 @@
   }
 
   // ---------- interaction ----------
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  }
+
   function hook() {
     const tip = $("tip");
     svg.addEventListener("mousemove", (e) => {
@@ -476,6 +481,7 @@
     $("zin").addEventListener("click", () => zoom(1.25));
     $("zout").addEventListener("click", () => zoom(0.8));
     $("zfit").addEventListener("click", fit);
+    $("zfull").addEventListener("click", toggleFullscreen);
     // Only the scroller's width matters to the fit; a height-only resize (a phone's URL bar
     // showing or hiding, the stacked panel growing) must not rebuild the whole SVG.
     let fitW = $("scroller").clientWidth;
@@ -515,7 +521,7 @@
       if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;   // leave ctrl+F (find) and friends alone
       if (e.key === "Escape" && selected) { clearSelection(); renderTrains(); }
-      if (e.key === "f" || e.key === "F") { e.preventDefault(); if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+      if (e.key === "f" || e.key === "F") { e.preventDefault(); toggleFullscreen(); }
     });
   }
   let fitted = "initial", suppressClick = false;
@@ -611,7 +617,7 @@
   async function init() {
     Metro.topbar("Track diagram",
       '<label>Show <select id="lineSel"><option value="all">All lines</option>' + LINE_ORDER.map((l) => '<option value="' + l + '">' + Metro.LINES[l].name + "</option>").join("") + "</select></label>" +
-      '<button id="zout" title="zoom out">&minus;</button><button id="zin" title="zoom in">+</button><button id="zfit" title="fit to width">fit</button>');
+      '<button id="zout" title="zoom out">&minus;</button><button id="zin" title="zoom in">+</button><button id="zfit" title="fit to width">fit</button><button id="zfull" title="full screen (F)">&#x26F6;</button>');
     $("lineSel").value = view;
     Metro.status("loading track data…");
     const [routes, circuits] = await Promise.all([Metro.data("routes"), Metro.data("circuits")]);
